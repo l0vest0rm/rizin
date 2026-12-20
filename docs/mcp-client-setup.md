@@ -8,7 +8,7 @@
 {
   "mcpServers": {
     "rizin": {
-      "command": "/absolute/path/to/rizin/build-mcp/binrz/rz-mcp/rz-mcp",
+      "command": "/Users/terry/.local/bin/rz-mcp",
       "args": []
     }
   }

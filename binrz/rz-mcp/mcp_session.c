@@ -12,11 +12,13 @@ static void result_text(const RzJson *id, const char *text, bool failed);
 static char *core_cmd_silent(RzCore *core, const char *command) {
 #ifndef _WIN32
 	int saved = dup(STDOUT_FILENO);
+	int saved_err = dup(STDERR_FILENO);
 	int sink = open("/dev/null", O_WRONLY);
-	if (saved >= 0 && sink >= 0) dup2(sink, STDOUT_FILENO);
+	if (sink >= 0) { dup2(sink, STDOUT_FILENO); dup2(sink, STDERR_FILENO); }
 	if (sink >= 0) close(sink);
 	char *result = rz_core_cmd_str(core, command);
 	if (saved >= 0) { dup2(saved, STDOUT_FILENO); close(saved); }
+	if (saved_err >= 0) { dup2(saved_err, STDERR_FILENO); close(saved_err); }
 	return result;
 #else
 	return rz_core_cmd_str(core, command);

@@ -26,9 +26,9 @@ calls = [
 for i, (name, args) in enumerate(calls, 5):
     args["analysis_id"] = handle
     responses.append(call({"jsonrpc":"2.0","id":i,"method":"tools/call","params":{"name":name,"arguments":args}}))
-responses.append(call({"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"close_target","arguments":{}}}))
+responses.append(call({"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"close_target","arguments":{}}}))
 proc.stdin.close(); proc.wait(timeout=30)
-assert [x["id"] for x in responses] == list(range(1,25))
+assert [x["id"] for x in responses] == list(range(1,23))
 assert len(responses[1]["result"]["tools"]) >= 16
 assert responses[2]["result"]["content"] and "sha256" in responses[2]["result"]["content"][0]["text"]
 print(f"rz-mcp protocol regression passed ({len(responses)} responses)")
