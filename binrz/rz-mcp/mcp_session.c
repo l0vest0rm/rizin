@@ -862,7 +862,11 @@ static void call_tool(RzMcp *mcp, const RzJson *id, const char *name, const RzJs
 			return;
 		}
 		if (!strcmp(kind ? kind : "", "strings")) {
-			command_result_paged(mcp, id, "izj", args);
+			/* `iz` only reports strings from the loader's data sections.  Mach-O
+			 * Objective-C method names and some linker-owned constants live in
+			 * otherwise-unmapped string sections; `izz` is the complete-binary
+			 * inventory and is required for protocol-string discovery. */
+			command_result_paged(mcp, id, "izzj", args);
 		} else if (!strcmp(kind ? kind : "", "functions")) {
 			command_result_paged(mcp, id, "aflj", args);
 		} else if (!strcmp(kind ? kind : "", "imports")) {

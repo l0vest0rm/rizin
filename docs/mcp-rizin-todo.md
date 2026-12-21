@@ -25,7 +25,7 @@
 - [x] `function_summary`、`call_graph`、`resolve_call_targets`、`dataflow` 基础入口及摘要字段正规化；[ ] 完整结果语义和置信度模型。
 - [x] 类型/变量恢复：debug 查询标记 declared/inferred/heuristic/unavailable provenance；[ ] DWARF/PDB 字段完全统一。
 - [x] ELF/PE/Mach-O/DEX/raw 的统一 loader/映像文档入口；[ ] 跨格式字段完全统一。
-- [x] 字符串对象分页、pattern、编码未知标记和引用上下文提示；[ ] 常量池跨文档统一。
+- [x] 字符串对象分页、pattern、编码未知标记和引用上下文提示；search_binary 使用完整 `izzj` inventory，覆盖 Mach-O Objective-C/linker-owned 字符串；[ ] 常量池跨文档统一。
 - [x] 基于导入名的基础行为分类和 evidence；[ ] 加密/编码语义识别和重定位感知 diff。
 - [ ] 每项能力配套真实样本、畸形输入和 token/资源预算回归。
 
