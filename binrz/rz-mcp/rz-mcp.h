@@ -31,6 +31,20 @@ typedef struct {
 } RzMcp;
 const RzJson *json_get(const RzJson *o, const char *key);
 const char *json_string(const RzJson *o, const char *key);
+RZ_IPI RZ_OWN char *rz_mcp_documents(RZ_NONNULL RZ_BORROW RzMcp *mcp,
+	RZ_NONNULL const char *operation, RZ_NONNULL const RzJson *args, RZ_NONNULL RZ_OWN FILE *file,
+	RZ_NONNULL RZ_OUT const char **error);
+typedef enum {
+	MCP_INVALID,
+	MCP_SESSION,
+	MCP_NATIVE,
+	MCP_DOCUMENT
+} RzMcpRoute;
+RZ_IPI RZ_OWN char *rz_mcp_tools(void);
+RZ_IPI RzMcpRoute rz_mcp_route(const char *name, const RzJson *args);
+RZ_IPI void rz_mcp_bases(PJ *j, RzCore *core);
+RZ_IPI RZ_OWN char *rz_mcp_native(RzMcp *mcp, const char *name, const RzJson *args, FILE *file, bool *failed);
+RZ_IPI RZ_OWN char *core_cmd_silent(RzCore *core, const char *command);
 void rz_mcp_handle(RzMcp *mcp, char *line);
 void cache_clear(RzMcp *mcp);
 void rpc_error(const RzJson *id, int code, const char *message);

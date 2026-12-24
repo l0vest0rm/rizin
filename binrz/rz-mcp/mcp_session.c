@@ -9,7 +9,7 @@ void cache_clear(RzMcp *mcp) {
 
 static void result_text(const RzJson *id, const char *text, bool failed);
 
-static char *core_cmd_silent(RzCore *core, const char *command) {
+RZ_IPI char *core_cmd_silent(RzCore *core, const char *command) {
 #ifndef _WIN32
 	int saved = dup(STDOUT_FILENO);
 	int saved_err = dup(STDERR_FILENO);
@@ -37,23 +37,6 @@ const char *json_string(const RzJson *o, const char *key) {
 static ut64 json_uint(const RzJson *o, const char *key, ut64 fallback) {
 	const RzJson *v = json_get(o, key);
 	return v && v->type == RZ_JSON_INTEGER ? v->num.u_value : fallback;
-}
-
-static bool has_only(const RzJson *args, const char *const *allowed, size_t count) {
-	if (!args) return true;
-	if (args->type != RZ_JSON_OBJECT) return false;
-	for (const RzJson *child = args->children.first; child; child = child->next) {
-		if (child->key && (!strcmp(child->key, "analysis_id") || !strcmp(child->key, "handle"))) continue;
-		bool found = false;
-		for (size_t i = 0; i < count; i++) {
-			if (!strcmp(child->key ? child->key : "", allowed[i])) {
-				found = true;
-				break;
-			}
-		}
-		if (!found) return false;
-	}
-	return true;
 }
 
 static bool valid_analysis_handle(const RzMcp *mcp, const RzJson *args) {
@@ -94,93 +77,6 @@ static bool requested_field(const RzJson *args, const char *key) {
 	return false;
 }
 
-static bool valid_tool_args(const char *name, const RzJson *args) {
-	static const char *none[] = { 0 };
-	static const char *path[] = { "path", "sha256", "analysis_profile", "architecture", "raw", "discover", "entries", "debug_path", "types_path" };
-	static const char *kind[] = { "kind", "pattern", "mode", "offset", "limit", "fields" };
-	static const char *function[] = { "function", "facet", "offset", "limit" };
-	static const char *procedure[] = { "procedure", "facet", "offset", "limit" };
-	static const char *address[] = { "address", "detail" };
-	static const char *read[] = { "address", "length", "format" };
-	static const char *profile[] = { "profile" };
-	static const char *pair[] = { "left", "right" };
-	static const char *rename[] = { "function", "name" };
-	static const char *comment[] = { "function", "comment" };
-	static const char *dex[] = { "document", "class", "method", "field", "offset", "limit", "fields" };
-	static const char *dtype[] = { "type", "address", "function" };
-	static const char *documents[] = { "document", "offset", "limit", "fields" };
-	const char *const *allowed = none;
-	size_t count = 0;
-	if (!strcmp(name, "open_target")) { allowed = path; count = 9; }
-	else if (!strcmp(name, "query_symbols") || !strcmp(name, "query_inventory") || !strcmp(name, "search_binary")) { allowed = kind; count = 6; }
-	else if (!strcmp(name, "inspect_function") || !strcmp(name, "explain_function")) { allowed = function; count = 4; }
-	else if (!strcmp(name, "function_view")) { allowed = procedure; count = 4; }
-	else if (!strcmp(name, "procedure_references")) { allowed = procedure; count = 4; }
-	else if (!strcmp(name, "inspect_address") || !strcmp(name, "address_to_file_offset") || !strcmp(name, "inspect_native_instruction")) { allowed = address; count = 2; }
-	else if (!strcmp(name, "read_bytes")) { allowed = read; count = 3; }
-	else if (!strcmp(name, "run_analysis")) { allowed = profile; count = 1; }
-	else if (!strcmp(name, "compare_targets") || !strcmp(name, "compare_functions")) { allowed = pair; count = 2; }
-	else if (!strcmp(name, "rename_symbol")) { allowed = rename; count = 2; }
-	else if (!strcmp(name, "annotate_function")) { allowed = comment; count = 2; }
-	else if (!strcmp(name, "inspect_dex_class")) { allowed = dex; count = 7; }
-	else if (!strcmp(name, "inspect_native_data_type")) { allowed = dtype; count = 3; }
-	else if (!strcmp(name, "query_debug_types") || !strcmp(name, "query_debug_lines")) { allowed = none; count = 0; }
-	else if (!strcmp(name, "list_documents")) { allowed = documents; count = 4; }
-	else if (!strcmp(name, "function_summary") || !strcmp(name, "call_graph") || !strcmp(name, "resolve_call_targets") || !strcmp(name, "dataflow")) { allowed = function; count = 4; }
-	else if (!strcmp(name, "analysis_status")) { allowed = none; count = 0; }
-	return has_only(args, allowed, count);
-}
-
-static bool required_tool_args(const char *name, const RzJson *args) {
-	if (!args || args->type != RZ_JSON_OBJECT) {
-		return !strcmp(name, "close_target") || !strcmp(name, "target_session") || !strcmp(name, "target_summary") || !strcmp(name, "binary_overview") || !strcmp(name, "list_segments") || !strcmp(name, "list_documents") || !strcmp(name, "detect_capabilities") || !strcmp(name, "inspect_native_data_type") || !strcmp(name, "query_debug_types") || !strcmp(name, "query_debug_lines") || !strcmp(name, "analysis_status");
-	}
-	const char *required = NULL;
-	if (!strcmp(name, "open_target")) required = "path";
-	else if (!strcmp(name, "query_symbols") || !strcmp(name, "search_binary")) required = "kind";
-	else if (!strcmp(name, "inspect_function") || !strcmp(name, "explain_function")) required = "function";
-	else if (!strcmp(name, "procedure_references")) required = "procedure";
-	else if (!strcmp(name, "inspect_address") || !strcmp(name, "address_to_file_offset") || !strcmp(name, "inspect_native_instruction")) required = "address";
-	else if (!strcmp(name, "function_view")) required = "procedure";
-	else if (!strcmp(name, "read_bytes")) required = "address";
-	else if (!strcmp(name, "compare_targets") || !strcmp(name, "compare_functions")) required = "left";
-	bool handle_selector = json_get(args, "handle") &&
-		(!strcmp(name, "inspect_function") || !strcmp(name, "explain_function") || !strcmp(name, "function_view") || !strcmp(name, "procedure_references") ||
-		!strcmp(name, "function_summary") || !strcmp(name, "call_graph") || !strcmp(name, "resolve_call_targets") || !strcmp(name, "dataflow") ||
-		!strcmp(name, "rename_symbol") || !strcmp(name, "annotate_function"));
-	if (required && !json_get(args, required) && !handle_selector) return false;
-	if ((!strcmp(name, "compare_targets") || !strcmp(name, "compare_functions")) && !json_get(args, "right")) return false;
-	if (!strcmp(name, "rename_symbol") && !json_get(args, "name")) return false;
-	if (!strcmp(name, "annotate_function") && !json_get(args, "comment")) return false;
-	if (!strcmp(name, "inspect_dex_class") && !json_get(args, "class")) return false;
-	if ((!strcmp(name, "function_summary") || !strcmp(name, "call_graph") || !strcmp(name, "resolve_call_targets") || !strcmp(name, "dataflow")) && !json_get(args, "function") && !json_get(args, "handle")) return false;
-	return true;
-}
-
-static bool valid_tool_types(const char *name, const RzJson *args) {
-	if (!args || args->type != RZ_JSON_OBJECT) return true;
-	const RzJson *path = json_get(args, "path");
-	const RzJson *kind = json_get(args, "kind");
-	const RzJson *address = json_get(args, "address");
-	const RzJson *length = json_get(args, "length");
-	if (path && path->type != RZ_JSON_STRING) return false;
-	if (json_get(args, "analysis_id") && json_get(args, "analysis_id")->type != RZ_JSON_STRING) return false;
-	if (json_get(args, "handle") && json_get(args, "handle")->type != RZ_JSON_STRING) return false;
-	if (kind && kind->type != RZ_JSON_STRING) return false;
-	if (json_get(args, "pattern") && json_get(args, "pattern")->type != RZ_JSON_STRING) return false;
-	if (json_get(args, "document") && json_get(args, "document")->type != RZ_JSON_STRING) return false;
-	if (json_get(args, "class") && json_get(args, "class")->type != RZ_JSON_STRING) return false;
-	if (json_get(args, "method") && json_get(args, "method")->type != RZ_JSON_STRING) return false;
-	if (json_get(args, "field") && json_get(args, "field")->type != RZ_JSON_STRING) return false;
-	if (json_get(args, "fields") && json_get(args, "fields")->type != RZ_JSON_ARRAY) return false;
-	if (address && address->type != RZ_JSON_STRING) return false;
-	if (length && length->type != RZ_JSON_INTEGER) return false;
-	if (json_get(args, "limit") && json_get(args, "limit")->type != RZ_JSON_INTEGER) return false;
-	if (json_get(args, "offset") && json_get(args, "offset")->type != RZ_JSON_INTEGER) return false;
-	if (!strcmp(name, "read_bytes") && length && (!length->num.u_value || length->num.u_value > 1048576)) return false;
-	return true;
-}
-
 static bool safe_token(const char *s) {
 	if (!s || !*s || strlen(s) > 256) {
 		return false;
@@ -189,14 +85,6 @@ static bool safe_token(const char *s) {
 		if (!(isalnum(*p) || strchr("_.$@?+-!:", *p))) {
 			return false;
 		}
-	}
-	return true;
-}
-
-static bool safe_dex_token(const char *s) {
-	if (!s || !*s || strlen(s) > 512) return false;
-	for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-		if (!(isalnum(*p) || strchr("_.$/;<>[]()", *p))) return false;
 	}
 	return true;
 }
@@ -227,16 +115,14 @@ static bool json_contains_text(const RzJson *value, const char *needle) {
 	return false;
 }
 
-static bool file_sha256(const char *path, char out[65]) {
-	FILE *file = fopen(path, "rb");
-	if (!file) return false;
+/** Hash the same stream subsequently consumed by the document reader. */
+static bool stream_sha256(FILE *file, char out[65]) {
 	RzHash *hash = rz_hash_new();
 	RzHashCfg *cfg = NULL;
 	if (hash) cfg = rz_hash_cfg_new(hash);
 	if (!cfg || !rz_hash_cfg_configure(cfg, "sha256") || !rz_hash_cfg_init(cfg)) {
 		if (cfg) rz_hash_cfg_free(cfg);
 		if (hash) rz_hash_free(hash);
-		fclose(file);
 		return false;
 	}
 	ut8 buffer[65536];
@@ -261,8 +147,56 @@ static bool file_sha256(const char *path, char out[65]) {
 	}
 	rz_hash_cfg_free(cfg);
 	rz_hash_free(hash);
+	return ok;
+}
+
+static bool file_sha256(const char *path, char out[65]) {
+	FILE *file = fopen(path, "rb");
+	if (!file) {
+		return false;
+	}
+	bool ok = stream_sha256(file, out);
 	fclose(file);
 	return ok;
+}
+
+/** Pin one source stream for an entire request, including all batch items. */
+static FILE *verified_target(RzMcp *mcp) {
+	char hash[65];
+	FILE *file = fopen(mcp->path, "rb");
+	if (!file || !stream_sha256(file, hash) || strcmp(hash, mcp->sha256) ||
+			fseek(file, 0, SEEK_SET)) {
+		if (file) {
+			fclose(file);
+		}
+		return NULL;
+	}
+	return file;
+}
+
+static void document_result(RzMcp *mcp, const RzJson *id, const char *name,
+		const RzJson *args) {
+	FILE *file = verified_target(mcp);
+	if (!file) {
+		result_text(id, "{\"error\":{\"code\":\"target_changed_or_unavailable\"}}", true);
+		return;
+	}
+	const char *error = "Document analysis failed";
+	char *out = rz_mcp_documents(mcp, name, args, file, &error);
+	if (out) {
+		result_text(id, out, false);
+	} else {
+		PJ *j = pj_new();
+		pj_o(j);
+		pj_ko(j, "error");
+		pj_ks(j, "code", "document_unavailable");
+		pj_ks(j, "message", error);
+		pj_end(j);
+		pj_end(j);
+		result_text(id, pj_string(j), true);
+		pj_free(j);
+	}
+	free(out);
 }
 
 static void command_result(RzMcp *mcp, const RzJson *id, const char *command) {
@@ -311,9 +245,69 @@ static void command_result(RzMcp *mcp, const RzJson *id, const char *command) {
 
 static void pj_copy_key(PJ *j, const RzJson *object, const char *key, const char *output_key) {
 	const RzJson *value = json_get(object, key);
-	if (!value) return;
+	if (!value) {
+		return;
+	}
 	pj_k(j, output_key ? output_key : key);
 	rz_json_to_pj(value, j, false);
+}
+
+static void inventory_page(PJ *j, const RzJson *parsed, const char *command,
+	const RzJson *args, const char *pattern) {
+	ut64 offset = json_uint(args, "offset", 0);
+	ut64 limit = json_uint(args, "limit", 20);
+	if (!limit || limit > 500) {
+		limit = 20;
+	}
+	ut64 total = 0;
+	for (const RzJson *item = parsed->children.first; item; item = item->next) {
+		if (!pattern || json_contains_text(item, pattern)) {
+			total++;
+		}
+	}
+	pj_kn(j, "total", total);
+	pj_kn(j, "offset", offset);
+	pj_kn(j, "limit", limit);
+	pj_ka(j, "items");
+	ut64 index = 0, emitted = 0;
+	for (const RzJson *item = parsed->children.first; item; item = item->next) {
+		if (pattern && !json_contains_text(item, pattern)) {
+			continue;
+		}
+		if (index++ < offset || emitted >= limit) {
+			continue;
+		}
+		if (item->type == RZ_JSON_OBJECT && json_get(args, "fields")) {
+			pj_o(j);
+			for (const RzJson *field = item->children.first; field; field = field->next) {
+				if (field->key && requested_field(args, field->key)) {
+					pj_k(j, field->key);
+					rz_json_to_pj(field, j, false);
+				}
+			}
+			pj_end(j);
+		} else if (item->type == RZ_JSON_OBJECT && !strcmp(command, "izj")) {
+			pj_o(j);
+			for (const RzJson *field = item->children.first; field; field = field->next) {
+				if (field->key) {
+					pj_k(j, field->key);
+					rz_json_to_pj(field, j, false);
+				}
+			}
+			pj_ks(j, "encoding", "unknown");
+			pj_ks(j, "reference_context", "query procedure_references with the string address");
+			pj_end(j);
+		} else {
+			rz_json_to_pj(item, j, false);
+		}
+		emitted++;
+	}
+	pj_end(j);
+	if (offset + emitted < total) {
+		pj_kn(j, "next_offset", offset + emitted);
+	} else {
+		pj_knull(j, "next_offset");
+	}
 }
 
 static void command_result_paged(RzMcp *mcp, const RzJson *id, const char *command, const RzJson *args) {
@@ -332,70 +326,26 @@ static void command_result_paged(RzMcp *mcp, const RzJson *id, const char *comma
 		mcp->cache_result = rz_str_dup(raw);
 	}
 	RzJson *parsed = rz_json_parse(raw);
-	ut64 offset = json_uint(args, "offset", 0);
-	ut64 limit = json_uint(args, "limit", 20);
-	if (!limit || limit > 500) limit = 20;
+	if (!parsed || parsed->type != RZ_JSON_ARRAY) {
+		rz_json_free(parsed);
+		free(raw);
+		result_text(id, "{\"error\":{\"code\":\"invalid_inventory\"}}", true);
+		return;
+	}
 	PJ *j = pj_new();
 	pj_o(j);
-	const char *pattern = json_string(args, "pattern");
-	if (!pattern && !strcmp(command, "iIj")) pattern = json_string(args, "document");
-	if (!pattern && !strcmp(command, "icj")) {
-		pattern = json_string(args, "class");
-		if (!pattern) pattern = json_string(args, "method");
-		if (!pattern) pattern = json_string(args, "field");
-	}
-	if (parsed && parsed->type == RZ_JSON_ARRAY) {
-		ut64 total = 0;
-		for (const RzJson *item = parsed->children.first; item; item = item->next) {
-			if (!pattern || json_contains_text(item, pattern)) total++;
-		}
-		pj_kn(j, "total", total);
-		pj_kn(j, "offset", offset);
-		pj_kn(j, "limit", limit);
-		pj_ka(j, "items");
-		ut64 index = 0, emitted = 0;
-		for (const RzJson *item = parsed->children.first; item; item = item->next) {
-			if (pattern && !json_contains_text(item, pattern)) continue;
-			if (index++ < offset || emitted >= limit) continue;
-			if (item->type == RZ_JSON_OBJECT && json_get(args, "fields")) {
-				pj_o(j);
-				for (const RzJson *field = item->children.first; field; field = field->next) {
-					if (field->key && requested_field(args, field->key)) {
-						pj_k(j, field->key);
-						rz_json_to_pj(field, j, false);
-					}
-				}
-				pj_end(j);
-			} else if (item->type == RZ_JSON_OBJECT && !strcmp(command, "izj")) {
-				pj_o(j);
-				for (const RzJson *field = item->children.first; field; field = field->next) {
-					if (field->key) { pj_k(j, field->key); rz_json_to_pj(field, j, false); }
-				}
-				pj_ks(j, "encoding", "unknown");
-				pj_ks(j, "reference_context", "query procedure_references with the string address");
-				pj_end(j);
-			} else if (item->type == RZ_JSON_OBJECT && !strcmp(command, "icj")) {
-				pj_o(j);
-				for (const RzJson *field = item->children.first; field; field = field->next) {
-					if (field->key) { pj_k(j, field->key); rz_json_to_pj(field, j, false); }
-				}
-				const char *document = json_string(args, "document");
-				if (document) pj_ks(j, "document_scope", document);
-				pj_ks(j, "method_field_scope", "class query; method/field selectors are best-effort pattern filters");
-				pj_end(j);
-			} else {
-				rz_json_to_pj(item, j, false);
-			}
-			emitted++;
+	const RzJson *patterns = json_get(args, "patterns");
+	if (patterns) {
+		pj_ka(j, "groups");
+		for (const RzJson *it = patterns->children.first; it; it = it->next) {
+			pj_o(j);
+			pj_ks(j, "pattern", it->str_value);
+			inventory_page(j, parsed, command, args, it->str_value);
+			pj_end(j);
 		}
 		pj_end(j);
-		if (offset + emitted < total) {
-			pj_kn(j, "next_offset", offset + emitted);
-		} else {
-			pj_knull(j, "next_offset");
-		}
 	} else {
-		pj_ks(j, "error", "Rizin returned invalid JSON");
+		inventory_page(j, parsed, command, args, json_string(args, "pattern"));
 	}
 	pj_end(j);
 	char *out = pj_drain(j);
@@ -405,14 +355,19 @@ static void command_result_paged(RzMcp *mcp, const RzJson *id, const char *comma
 	pj_ks(envelope, "operation", command);
 	pj_kn(envelope, "generation", mcp->generation);
 	pj_ks(envelope, "target_sha256", mcp->sha256);
-	const char *provenance = !strcmp(command, "idj") || !strcmp(command, "iLj") ? "debug metadata (declared when available; inferred fields are not added)" :
-		(!strcmp(command, "iIj") ? "Rizin container/document loader metadata" : "Rizin inventory metadata");
+	pj_kb(envelope, "static_analysis", true);
+	pj_kb(envelope, "source_bytes_modified", false);
+	const char *provenance = !strcmp(command, "idj") || !strcmp(command, "iLj") ? "debug metadata (declared when available; inferred fields are not added)" : "Rizin inventory metadata";
 	pj_ks(envelope, "provenance", provenance);
 	pj_k(envelope, "result");
-	if (out) pj_raw(envelope, out); else pj_raw(envelope, "null");
+	if (out) {
+		pj_raw(envelope, out);
+	} else {
+		pj_raw(envelope, "null");
+	}
 	pj_end(envelope);
 	char *wrapped = pj_drain(envelope);
-	result_text(id, wrapped ? wrapped : (out ? out : "{\"error\":\"pagination failed\"}"), wrapped == NULL && out == NULL);
+	result_text(id, wrapped ? wrapped : (out ? out : "{\"error\":\"pagination failed\"}"), !wrapped || !out);
 	free(wrapped);
 	free(out);
 	rz_json_free(parsed);
@@ -492,59 +447,6 @@ static void result_json(const RzJson *id, const char *json) {
 	pj_free(j);
 }
 
-static void tools_list(const RzJson *id) {
-	static const char *names[] = {
-		"open_target", "close_target", "target_session", "target_summary",
-		"binary_overview", "query_inventory", "function_view",
-		"query_symbols", "inspect_function", "inspect_address", "search_binary",
-		"read_bytes", "run_analysis", "compare_targets", "compare_functions",
-		"explain_function", "detect_capabilities", "rename_symbol", "annotate_function",
-		"address_to_file_offset", "list_segments", "inspect_native_instruction", "procedure_references",
-		"list_documents", "inspect_dex_class", "inspect_native_data_type", "query_debug_types", "query_debug_lines",
-		"function_summary", "call_graph", "resolve_call_targets", "dataflow", "analysis_status"
-	};
-	PJ *j = pj_new();
-	pj_o(j);
-	pj_ka(j, "tools");
-	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-		pj_o(j);
-		pj_ks(j, "name", names[i]);
-		const char *description = i == 0 ? "Open one local target read-only; never execute it." :
-			(i == 4 ? "Query bounded functions, imports, exports, strings or sections." :
-			(i == 5 ? "Inspect one function using a selected facet." : "Rizin static-analysis session operation."));
-		pj_ks(j, "description", description);
-		pj_ko(j, "inputSchema");
-		pj_ks(j, "type", "object");
-		pj_kb(j, "additionalProperties", false);
-		if (strcmp(names[i], "close_target") && strcmp(names[i], "target_session")) {
-			pj_ko(j, "properties");
-			pj_ko(j, "analysis_id"); pj_ks(j, "type", "string"); pj_ks(j, "description", "Session handle returned by target_session"); pj_end(j);
-			pj_ko(j, "handle"); pj_ks(j, "type", "string"); pj_ks(j, "description", "Stable function handle returned by function_summary"); pj_end(j);
-			const char *keys = !strcmp(names[i], "open_target") ? "path" :
-				(!strcmp(names[i], "query_symbols") || !strcmp(names[i], "search_binary") ? "kind,pattern" :
-				(!strcmp(names[i], "inspect_function") || !strcmp(names[i], "function_summary") || !strcmp(names[i], "call_graph") || !strcmp(names[i], "resolve_call_targets") || !strcmp(names[i], "dataflow") ? "function" :
-				(!strcmp(names[i], "inspect_address") || !strcmp(names[i], "read_bytes") ? "address" :
-				(!strcmp(names[i], "compare_targets") || !strcmp(names[i], "compare_functions") ? "left,right" : ""))));
-			char keybuf[128]; snprintf(keybuf, sizeof(keybuf), "%s", keys);
-			char *state = NULL;
-			for (char *key = strtok_r(keybuf, ",", &state); key; key = strtok_r(NULL, ",", &state)) {
-				pj_ko(j, key); pj_ks(j, "type", "string"); pj_end(j);
-			}
-			pj_end(j);
-			pj_ka(j, "required");
-			if (!strcmp(names[i], "open_target")) pj_s(j, "path"); else pj_s(j, "analysis_id");
-			pj_end(j);
-		}
-		pj_end(j);
-		pj_end(j);
-	}
-	pj_end(j);
-	pj_end(j);
-	char *tools = pj_drain(j);
-	result_json(id, tools);
-	free(tools);
-}
-
 static char *session_json(const RzMcp *mcp) {
 	PJ *j = pj_new();
 	pj_o(j);
@@ -553,6 +455,7 @@ static char *session_json(const RzMcp *mcp) {
 	pj_kb(j, "active", mcp->core != NULL);
 	pj_kb(j, "source_bytes_modified", false);
 	if (mcp->path) {
+		rz_mcp_bases(j, mcp->core);
 		pj_ks(j, "path", mcp->path);
 		pj_ks(j, "sha256", mcp->sha256);
 		pj_ks(j, "analysis_profile", mcp->profile[0] ? mcp->profile : "standard");
@@ -603,7 +506,7 @@ static void call_tool(RzMcp *mcp, const RzJson *id, const char *name, const RzJs
 			if (language) rz_config_set_string(rz_core_get_config(core), "asm.arch", language);
 			if (endian) rz_config_set_bool(rz_core_get_config(core), "cfg.bigendian", !strcasecmp(endian, "big"));
 			if (json_get(raw, "base")) rz_config_set_integer(rz_core_get_config(core), "bin.baddr", json_uint(raw, "base", 0));
-			rz_config_set_bool(rz_core_get_config(core), "bin.raw", true);
+			rz_config_set_string(rz_core_get_config(core), "bin.force", "any");
 		}
 		if (!core || !rz_core_file_open(core, path, RZ_PERM_R, 0) || !rz_core_bin_load(core, NULL, raw && raw->type == RZ_JSON_OBJECT ? json_uint(raw, "base", 0) : 0)) {
 			if (core) rz_core_free(core);
@@ -672,28 +575,6 @@ static void call_tool(RzMcp *mcp, const RzJson *id, const char *name, const RzJs
 		command_result(mcp, id, command);
 		return;
 	}
-	if (!strcmp(name, "address_to_file_offset")) {
-		const char *address = json_string(args, "address");
-		if (!safe_token(address)) {
-			result_text(id, "{\"error\":\"address must be hexadecimal\"}", true);
-			return;
-		}
-		char command[256];
-		snprintf(command, sizeof(command), "?v %s", address);
-		command_result(mcp, id, command);
-		return;
-	}
-	if (!strcmp(name, "inspect_native_instruction")) {
-		const char *address = json_string(args, "address");
-		if (!safe_token(address)) {
-			result_text(id, "{\"error\":\"address must be hexadecimal\"}", true);
-			return;
-		}
-		char command[256];
-		snprintf(command, sizeof(command), "aoj @ %s", address);
-		command_result(mcp, id, command);
-		return;
-	}
 	if (!strcmp(name, "procedure_references")) {
 		char procedure_handle[512]; const char *procedure = procedure_selector(args, procedure_handle, sizeof(procedure_handle));
 		if (!safe_token(procedure)) {
@@ -703,23 +584,6 @@ static void call_tool(RzMcp *mcp, const RzJson *id, const char *name, const RzJs
 		char command[512];
 		snprintf(command, sizeof(command), "axtj @ %s", procedure);
 		command_result(mcp, id, command);
-		return;
-	}
-	if (!strcmp(name, "list_documents")) {
-		if (!mcp->path) {
-			result_text(id, "{\"error\":\"no active target\"}", true);
-			return;
-		}
-		command_result_paged(mcp, id, "iIj", args);
-		return;
-	}
-	if (!strcmp(name, "inspect_dex_class")) {
-		const char *klass = json_string(args, "class");
-		if (!safe_dex_token(klass)) {
-			result_text(id, "{\"error\":\"class must be a safe DEX class identifier\"}", true);
-			return;
-		}
-		command_result_paged(mcp, id, "icj", args);
 		return;
 	}
 	if (!strcmp(name, "inspect_native_data_type")) {
@@ -837,28 +701,31 @@ static void call_tool(RzMcp *mcp, const RzJson *id, const char *name, const RzJs
 			pj_end(j);
 			char *out = pj_drain(j);
 			result_text(id, out ? out : "{\"error\":\"function summary unavailable\"}", out == NULL);
-			free(out); rz_json_free(parsed); free(raw);
+			free(out);
+			rz_json_free(parsed);
+			free(raw);
 			return;
 		}
 		command_result(mcp, id, request);
 		return;
 	}
-	if (!strcmp(name, "inspect_address")) {
-		const char *address = json_string(args, "address");
-		if (!safe_token(address)) {
-			result_text(id, "{\"error\":\"address must be hexadecimal\"}", true);
-			return;
-		}
-		char command[512];
-		snprintf(command, sizeof(command), "aoj @ %s", address);
-		command_result(mcp, id, command);
-		return;
-	}
 	if (!strcmp(name, "search_binary")) {
 		const char *kind = json_string(args, "kind");
-		const char *pattern = json_string(args, "pattern");
-		if (!pattern || strlen(pattern) > 128 || (kind && !strcmp(kind, "bytes") && !safe_token(pattern))) {
-			result_text(id, "{\"error\":\"invalid search pattern\"}", true);
+		const RzJson *patterns = json_get(args, "patterns");
+		const RzJson *item = patterns ? patterns->children.first : json_get(args, "pattern");
+		for (; item; item = patterns ? item->next : NULL) {
+			if (!*item->str_value || strlen(item->str_value) > 128 ||
+				!rz_str_is_utf8(item->str_value)) {
+				result_text(id, "{\"error\":{\"code\":\"invalid_pattern\",\"message\":\"Expected 1-128 UTF-8 bytes per pattern\"}}", true);
+				return;
+			}
+		}
+		if (!strcmp(kind, "document")) {
+			document_result(mcp, id, name, args);
+			return;
+		}
+		if (json_get(args, "document") || json_get(args, "context")) {
+			result_text(id, "{\"error\":{\"code\":\"document_kind_required\"}}", true);
 			return;
 		}
 		if (!strcmp(kind ? kind : "", "strings")) {
@@ -872,20 +739,8 @@ static void call_tool(RzMcp *mcp, const RzJson *id, const char *name, const RzJs
 		} else if (!strcmp(kind ? kind : "", "imports")) {
 			command_result_paged(mcp, id, "iij", args);
 		} else {
-			result_text(id, "{\"error\":\"search kind must be strings, functions or imports\"}", true);
+			result_text(id, "{\"error\":\"search kind must be strings, functions, imports or document\"}", true);
 		}
-		return;
-	}
-	if (!strcmp(name, "read_bytes")) {
-		const char *address = json_string(args, "address");
-		ut64 length = json_uint(args, "length", 0);
-		if (!safe_token(address) || !length || length > 1048576) {
-			result_text(id, "{\"error\":\"address or length is invalid\"}", true);
-			return;
-		}
-		char command[512];
-		snprintf(command, sizeof(command), "pxj %llu @ %s", (unsigned long long)length, address);
-		command_result(mcp, id, command);
 		return;
 	}
 	if (!strcmp(name, "run_analysis")) {
@@ -1107,7 +962,13 @@ void rz_mcp_handle(RzMcp *mcp, char *line) {
 	} else if (!strcmp(method, "ping")) {
 		result_json(id, "{}");
 	} else if (!strcmp(method, "tools/list")) {
-		tools_list(id);
+		char *tools = rz_mcp_tools();
+		if (tools) {
+			result_json(id, tools);
+		} else {
+			rpc_error(id, -32603, "Could not serialize the tool registry");
+		}
+		free(tools);
 	} else if (!strcmp(method, "tools/call")) {
 		const char *name = json_string(params, "name");
 		if (!name) {
@@ -1116,10 +977,32 @@ void rz_mcp_handle(RzMcp *mcp, char *line) {
 			rpc_error(id, -32001, "analysis_id is required; call target_session first");
 		} else if (!valid_analysis_handle(mcp, json_get(params, "arguments"))) {
 			rpc_error(id, -32001, "analysis_id does not match the active target session");
-		} else if (!valid_tool_args(name, json_get(params, "arguments")) || !required_tool_args(name, json_get(params, "arguments")) || !valid_tool_types(name, json_get(params, "arguments"))) {
-			rpc_error(id, -32602, "tool arguments are invalid or contain unknown fields");
 		} else {
-			call_tool(mcp, id, name, json_get(params, "arguments"));
+			const RzJson *args = json_get(params, "arguments");
+			switch (rz_mcp_route(name, args)) {
+			case MCP_INVALID:
+				rpc_error(id, -32602, "Arguments do not match tools/list");
+				break;
+			case MCP_DOCUMENT:
+				document_result(mcp, id, name, args);
+				break;
+			case MCP_NATIVE: {
+				FILE *file = verified_target(mcp);
+				if (!file) {
+					result_text(id, "{\"error\":{\"code\":\"target_changed_or_unavailable\"}}", true);
+					break;
+				}
+				bool failed = false;
+				char *out = rz_mcp_native(mcp, name, args, file, &failed);
+				fclose(file);
+				result_text(id, out, failed || !out);
+				free(out);
+				break;
+			}
+			case MCP_SESSION:
+				call_tool(mcp, id, name, args);
+				break;
+			}
 		}
 	} else if (id) {
 		rpc_error(id, -32601, "Method not found");

@@ -45,13 +45,17 @@
 - [x] `binary_overview`、`query_inventory`、`function_view` 兼容入口。
 - [x] `list_segments`、`address_to_file_offset`、`inspect_native_instruction`、`procedure_references` 基础入口。
 - [x] 打开目标返回 SHA-256、analysis profile hash 和基础 result envelope；[ ] provenance/limitations 分类进一步细化。
-- [x] `list_documents` 分页入口、`inspect_dex_class` class/method/field best-effort scope；[ ] 依赖 Rizin 版本的精确 selector。
+- [x] `list_documents` ZIP/APK 分页、`inspect_dex_class` 选择 DEX 并按类及成员名检索、`search_binary` 成员字面量搜索；[ ] 按方法原型筛选重载。
 - [x] `query_debug_types`/`query_debug_lines` 基础 Rizin debug 查询；[ ] DWARF/PDB 统一类型模型和 provenance。
 - [x] raw binary 的 language/endian/base 受控参数入口；[ ] compiler/entries 的完整 raw loader 语义。
 - [x] function facets 的 callers/callees/dataflow/call-targets 提供 normalized partial 结果；[ ] 完整间接调用和置信度模型。
 - [x] `inspect_native_data_type` 基础入口；[ ] DWARF/PDB/type attachment。
 
 ## P1：大模型友好的静态分析
+
+- [x] 共用工具契约生成 Schema、校验参数并分派；逐工具检查未知键、缺失参数和互斥选择器。
+- [x] 解析 VA/RVA/文件偏移和分析地址，区分解码、读取及映射错误，批量地址、顺序反汇编及显式布局跳转表。
+- [x] 多关键词批量搜索及有限文档上下文。
 
 - [x] `query_symbols`：functions/imports/exports/strings/sections，分页并支持 pattern 过滤。
 - [x] `inspect_function`：summary、pseudocode、instructions、CFG、xrefs facet。

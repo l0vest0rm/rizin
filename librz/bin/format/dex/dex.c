@@ -40,7 +40,7 @@ typedef struct dex_access_flags_readable_t {
 #define dex_fail_if_bad_ids(name, z, s, g) \
 	do { \
 		ut64 end = name##_offset; \
-		end += name##_size * (z); \
+		end += (ut64)name##_size * (z); \
 		if (end >= (s)) { \
 			goto g; \
 		} \
@@ -532,6 +532,8 @@ static bool dex_parse(RzBinDex *dex, ut64 base, RzBuffer *buf) {
 
 	read_le32_or_fail(buf, dex->class_defs_size, dex_parse_bad);
 	read_le32_or_fail(buf, dex->class_defs_offset, dex_parse_bad);
+	// Bound class declarations before allocating the vector, as for the other tables.
+	dex_fail_if_bad_ids(dex->class_defs, DEX_CLASS_DEF_SIZE, buffer_size, dex_parse_bad);
 
 	read_le32_or_fail(buf, dex->data_size, dex_parse_bad);
 	read_le32_or_fail(buf, dex->data_offset, dex_parse_bad);
