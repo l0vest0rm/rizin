@@ -135,7 +135,85 @@ bool test_pj_f() {
 	mu_end;
 }
 
+static void limited_document(PJ *j, const char *text) {
+	const ut8 bytes[] = { 0, 1, 255 };
+	pj_o(j);
+	pj_ks(j, "text", text);
+	pj_ka(j, "items");
+	pj_j(j, "true");
+	pj_n(j, UT64_MAX);
+	pj_r(j, bytes, sizeof(bytes));
+	pj_end(j);
+	pj_end(j);
+}
+
+static bool test_pj_byte_limit(void) {
+	const char *text = "tab\t\"\\\n\x01";
+	PJ *ref = pj_new();
+	limited_document(ref, text);
+	size_t len = strlen(pj_string(ref));
+	mu_assert_null(pj_new_limited(SIZE_MAX), "unrepresentable capacity");
+	for (size_t limit = 0; limit <= len; limit++) {
+		PJ *j = pj_new_limited(limit);
+		mu_assert_notnull(j, "allocate bounded writer");
+		limited_document(j, text);
+		mu_assert_true(j->sb.len <= limit && j->sb.ptrlen <= limit + 1, "bounded buffer");
+		if (limit < len) {
+			mu_assert_true(pj_overflowed(j), "overflow includes closing delimiter");
+			mu_assert_null(pj_string(j), "never expose a prefix");
+			pj_a(j);
+			pj_end(j);
+			mu_assert_true(pj_overflowed(j), "subsequent calls preserve the error");
+			mu_assert_null(pj_drain(j), "cannot drain a prefix");
+		} else {
+			mu_assert_false(pj_overflowed(j), "exact fit");
+			mu_assert_streq(pj_string(j), pj_string(ref), "same serialization");
+			pj_reset(j);
+			pj_raw(j, pj_string(ref));
+			mu_assert_true(j->sb.ptrlen <= limit + 1, "reuse preserves capacity bound");
+			pj_raw(j, " ");
+			mu_assert_true(pj_overflowed(j), "reset retains limit");
+			pj_reset(j);
+			pj_S(j, text);
+			mu_assert_streq(pj_string(j), "tab\\t\\\"\\\\\\n\\u0001", "reset clears error");
+			pj_free(j);
+		}
+	}
+	pj_free(ref);
+	mu_end;
+}
+
+static bool test_pj_byte_chunks(void) {
+	char text[8208];
+	for (size_t cut = 0; cut <= 4; cut++) {
+		memset(text, '"', sizeof(text));
+		memcpy(text + 4096 - cut, "\xf0\x9f\x98\x80", 4);
+		if (cut == 4) {
+			// Stray continuation bytes must not split the preceding valid character.
+			memset(text + 4096, 0x80, 4096);
+		}
+		memcpy(text + 8190 - cut, "\xe6\x97\xa5", 3);
+		text[sizeof(text) - 1] = 0;
+		PJ *ref = pj_new();
+		pj_s(ref, text);
+		size_t n = strlen(pj_string(ref));
+		PJ *exact = pj_new_limited(n);
+		pj_s(exact, text);
+		mu_assert_streq(pj_string(exact), pj_string(ref), "escape across chunk boundaries");
+		mu_assert_true(exact->sb.ptrlen <= n + 1, "growth capped at escaped size");
+		pj_free(exact);
+		PJ *shorter = pj_new_limited(n - 1);
+		pj_s(shorter, text);
+		mu_assert_true(pj_overflowed(shorter), "last quote does not fit");
+		pj_free(shorter);
+		pj_free(ref);
+	}
+	mu_end;
+}
+
 int all_tests() {
+	mu_run_test(test_pj_byte_limit);
+	mu_run_test(test_pj_byte_chunks);
 	mu_run_test(test_pj_reset);
 	mu_run_test(test_depth_limit);
 	mu_run_test(test_pj_drain);

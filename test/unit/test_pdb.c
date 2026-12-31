@@ -216,7 +216,7 @@ static RzBuffer *make_synthetic_pdb_buf(const ut8 *omap_data, ut32 omap_sz, cons
 }
 
 bool test_pdb_omap_and_pe_streams(void) {
-	// Valid OMAP + PE stream: exercise pdb_omap_remap() allocating froms and omap_stream_free() freeing it.
+	// A reverse map cannot translate source symbols into image addresses.
 	ut8 valid_omap[16] = { 0 };
 	rz_write_le32(valid_omap + 0, 0x1000);
 	rz_write_le32(valid_omap + 4, 0x2000);
@@ -232,7 +232,9 @@ bool test_pdb_omap_and_pe_streams(void) {
 	RzPdb *pdb = rz_bin_pdb_parse_from_buf(buf);
 	mu_assert_notnull(pdb, "parse valid synthetic pdb");
 	PDBSectionOffset sec_off = { .section_index = 1, .offset = 0 };
-	(void)rz_bin_pdb_to_rva(pdb, &sec_off);
+	mu_assert_notnull(pdb->s_omap_to_src, "reverse OMAP");
+	mu_assert_null(pdb->s_omap, "no forward OMAP");
+	mu_assert_eq(rz_bin_pdb_to_rva(pdb, &sec_off), UT64_MAX, "no reverse fallback");
 	rz_bin_pdb_free(pdb);
 
 	// Truncated OMAP stream (4 bytes < 8-byte OmapEntry) must fail cleanly without double-free.

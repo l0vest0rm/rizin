@@ -569,9 +569,10 @@ static bool dex_parse(RzBinDex *dex, ut64 base, RzBuffer *buf) {
 		read_le32_or_fail(buf, dex->types[i], dex_parse_bad);
 	}
 
+	// Optional tables may be empty; reserving zero slots returns the current (NULL) buffer.
 	/* Proto Ids */
 	offset = dex->proto_ids_offset;
-	if (!rz_pvector_reserve(dex->proto_ids, dex->proto_ids_size)) {
+	if (dex->proto_ids_size && !rz_pvector_reserve(dex->proto_ids, dex->proto_ids_size)) {
 		goto dex_parse_bad;
 	}
 	for (ut32 i = 0; i < dex->proto_ids_size; ++i, offset += DEX_PROTO_ID_SIZE) {
@@ -587,7 +588,7 @@ static bool dex_parse(RzBinDex *dex, ut64 base, RzBuffer *buf) {
 
 	/* Field Ids */
 	offset = dex->field_ids_offset;
-	if (!rz_pvector_reserve(dex->field_ids, dex->field_ids_size)) {
+	if (dex->field_ids_size && !rz_pvector_reserve(dex->field_ids, dex->field_ids_size)) {
 		goto dex_parse_bad;
 	}
 	for (ut32 i = 0; i < dex->field_ids_size; ++i, offset += DEX_FIELD_ID_SIZE) {
@@ -603,7 +604,7 @@ static bool dex_parse(RzBinDex *dex, ut64 base, RzBuffer *buf) {
 
 	/* Method Ids */
 	offset = dex->method_ids_offset;
-	if (!rz_pvector_reserve(dex->method_ids, dex->method_ids_size)) {
+	if (dex->method_ids_size && !rz_pvector_reserve(dex->method_ids, dex->method_ids_size)) {
 		goto dex_parse_bad;
 	}
 	for (ut32 i = 0; i < dex->method_ids_size; ++i, offset += DEX_METHOD_ID_SIZE) {
@@ -619,7 +620,7 @@ static bool dex_parse(RzBinDex *dex, ut64 base, RzBuffer *buf) {
 
 	/* Class Defs */
 	offset = dex->class_defs_offset;
-	if (!rz_pvector_reserve(dex->class_defs, dex->class_defs_size)) {
+	if (dex->class_defs_size && !rz_pvector_reserve(dex->class_defs, dex->class_defs_size)) {
 		goto dex_parse_bad;
 	}
 	for (ut32 i = 0; i < dex->class_defs_size; ++i, offset += DEX_CLASS_DEF_SIZE) {

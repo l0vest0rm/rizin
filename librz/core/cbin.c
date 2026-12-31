@@ -673,6 +673,9 @@ RZ_API bool rz_core_bin_apply_main(RzCore *r, RzBinFile *binfile, bool va) {
 
 static inline RzBinDWARF *load_dwarf(RzCore *core, RzBinFile *binfile) {
 	RzBinDWARF *dw = rz_bin_dwarf_from_file(binfile);
+	if (!rz_config_get_b(core->config, "bin.dbginfo.external")) {
+		return dw;
+	}
 
 	const char *dwo_path = rz_config_get(core->config, "bin.dbginfo.dwo_path");
 	if (RZ_STR_ISNOTEMPTY(dwo_path)) {
@@ -2213,6 +2216,43 @@ static bool is_in_symbol_range(ut64 sym_addr, ut64 sym_size, ut64 addr) {
 	return RZ_BETWEEN(sym_addr, addr, sym_addr + sym_size - 1);
 }
 
+static void symbol_json(PJ *pj, RzBinSymbol *symbol, const RzBinSymNames *sn, ut64 addr) {
+	pj_o(pj);
+	pj_ks(pj, "name", sn->symbolname);
+	if (sn->demname) {
+		pj_ks(pj, "demname", sn->demname);
+	}
+	pj_ks(pj, "flagname", sn->nameflag);
+	pj_ks(pj, "realname", symbol->name);
+	pj_ki(pj, "ordinal", symbol->ordinal);
+	pj_ks(pj, "bind", symbol->bind);
+	pj_kn(pj, "size", symbol->size);
+	pj_ks(pj, "type", symbol->type);
+	if (addr != UT64_MAX) {
+		pj_kn(pj, "vaddr", addr);
+	}
+	if (symbol->paddr != UT64_MAX) {
+		pj_kn(pj, "paddr", symbol->paddr);
+	}
+	pj_kb(pj, "is_imported", symbol->is_imported);
+	pj_ks(pj, "lib", rz_str_get(symbol->libname));
+	pj_end(pj);
+}
+
+/** Append one named symbol, applying the same address and demangling rules as the symbol list. */
+RZ_API bool rz_core_bin_symbol_json(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinObject *obj, RZ_NONNULL RzBinSymbol *symbol, RZ_NONNULL PJ *pj) {
+	rz_return_val_if_fail(core && obj && symbol && symbol->name && pj, false);
+	RzBinSymNames names = { 0 };
+	rz_core_sym_name_init(&names, symbol, rz_config_get_b(core->config, "bin.demangle"));
+	bool ok = names.symbolname && names.nameflag;
+	if (ok) {
+		int va = (core->io->va || core->bin->is_debugger) ? VA_TRUE : VA_FALSE;
+		symbol_json(pj, symbol, &names, rva(obj, symbol->paddr, symbol->vaddr, va));
+	}
+	rz_core_sym_name_fini(&names);
+	return ok;
+}
+
 static bool symbols_print(RzCore *core, RzBinFile *bf, RzCmdStateOutput *state, RzCoreBinFilter *filter, bool only_export) {
 	RzBinObject *o = bf->o;
 	const RzPVector *symbols = rz_bin_object_get_symbols(o);
@@ -2267,26 +2307,7 @@ static bool symbols_print(RzCore *core, RzBinFile *bf, RzCmdStateOutput *state, 
 			rz_cons_printf(core->cons, "%s\n", sn.symbolname);
 			break;
 		case RZ_OUTPUT_MODE_JSON:
-			pj_o(state->d.pj);
-			pj_ks(state->d.pj, "name", sn.symbolname);
-			if (sn.demname) {
-				pj_ks(state->d.pj, "demname", sn.demname);
-			}
-			pj_ks(state->d.pj, "flagname", sn.nameflag);
-			pj_ks(state->d.pj, "realname", symbol->name);
-			pj_ki(state->d.pj, "ordinal", symbol->ordinal);
-			pj_ks(state->d.pj, "bind", symbol->bind);
-			pj_kn(state->d.pj, "size", size);
-			pj_ks(state->d.pj, "type", symbol->type);
-			if (addr != UT64_MAX) {
-				pj_kn(state->d.pj, "vaddr", addr);
-			}
-			if (symbol->paddr != UT64_MAX) {
-				pj_kn(state->d.pj, "paddr", symbol->paddr);
-			}
-			pj_kb(state->d.pj, "is_imported", symbol->is_imported);
-			pj_ks(state->d.pj, "lib", rz_str_get(symbol->libname));
-			pj_end(state->d.pj);
+			symbol_json(state->d.pj, symbol, &sn, addr);
 			break;
 		case RZ_OUTPUT_MODE_TABLE:
 			rz_table_add_rowf(state->d.t, "dXXssnss",
@@ -2346,6 +2367,52 @@ static char *dup_import_name(RzBinImport *import, bool demangle) {
 	return NULL;
 }
 
+static void import_json(PJ *pj, RzBinImport *imp, const char *symname, ut64 addr) {
+	pj_o(pj);
+	pj_ki(pj, "ordinal", imp->ordinal);
+	if (imp->bind) {
+		pj_ks(pj, "bind", imp->bind);
+	}
+	if (imp->type) {
+		pj_ks(pj, "type", imp->type);
+	}
+	if (imp->classname && imp->classname[0]) {
+		pj_ks(pj, "classname", imp->classname);
+		pj_ks(pj, "descriptor", imp->descriptor);
+	}
+	pj_ks(pj, "name", symname);
+	if (imp->dname) {
+		pj_ks(pj, "dname", imp->dname);
+	}
+	if (imp->libname) {
+		pj_ks(pj, "libname", imp->libname);
+	}
+	if (addr != UT64_MAX) {
+		pj_kn(pj, "plt", addr);
+	}
+	pj_end(pj);
+}
+
+/** Append one named import without building a second copy of the whole import table. */
+RZ_API bool rz_core_bin_import_json(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinObject *obj, RZ_NONNULL RzBinImport *imp, RZ_NONNULL PJ *pj) {
+	rz_return_val_if_fail(core && obj && imp && imp->name && pj, false);
+	RzBinSymbol *symbol = rz_bin_object_get_symbol_of_import(obj, imp);
+	int va = (core->io->va || core->bin->is_debugger) ? VA_TRUE : VA_FALSE;
+	ut64 addr = symbol ? rva(obj, symbol->paddr, symbol->vaddr, va) : UT64_MAX;
+	const char *name = imp->dname && rz_config_get_b(core->config, "bin.demangle") ? imp->dname : imp->name;
+	char *prefixed = NULL;
+	if (core->bin->prefix) {
+		prefixed = rz_str_newf("%s.%s", core->bin->prefix, name);
+		if (!prefixed) {
+			return false;
+		}
+		name = prefixed;
+	}
+	import_json(pj, imp, name, addr);
+	free(prefixed);
+	return true;
+}
+
 RZ_API bool rz_core_bin_imports_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf, RZ_NONNULL RzCmdStateOutput *state, RzCoreBinFilter *filter) {
 	rz_return_val_if_fail(core && bf && bf->o && state, false);
 
@@ -2391,29 +2458,7 @@ RZ_API bool rz_core_bin_imports_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinF
 			rz_cons_println(core->cons, symname);
 			break;
 		case RZ_OUTPUT_MODE_JSON:
-			pj_o(state->d.pj);
-			pj_ki(state->d.pj, "ordinal", import->ordinal);
-			if (import->bind) {
-				pj_ks(state->d.pj, "bind", import->bind);
-			}
-			if (import->type) {
-				pj_ks(state->d.pj, "type", import->type);
-			}
-			if (import->classname && import->classname[0]) {
-				pj_ks(state->d.pj, "classname", import->classname);
-				pj_ks(state->d.pj, "descriptor", import->descriptor);
-			}
-			pj_ks(state->d.pj, "name", symname);
-			if (import->dname) {
-				pj_ks(state->d.pj, "dname", import->dname);
-			}
-			if (import->libname) {
-				pj_ks(state->d.pj, "libname", import->libname);
-			}
-			if (addr != UT64_MAX) {
-				pj_kn(state->d.pj, "plt", addr);
-			}
-			pj_end(state->d.pj);
+			import_json(state->d.pj, import, symname, addr);
 			break;
 		case RZ_OUTPUT_MODE_TABLE:
 			rz_table_add_rowf(state->d.t, "nXssss",
@@ -2692,6 +2737,13 @@ static void sections_print_json(RzCore *core, PJ *pj, RzBinObject *o, RzBinSecti
 		ht_ss_free(digests);
 	}
 	pj_end(pj);
+}
+
+/** Append one section using the section list schema, without computing optional digests. */
+RZ_API bool rz_core_bin_section_json(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinObject *obj, RZ_NONNULL RzBinSection *section, RZ_NONNULL PJ *pj) {
+	rz_return_val_if_fail(core && obj && section && pj, false);
+	sections_print_json(core, pj, obj, section, NULL);
+	return true;
 }
 
 static bool sections_print_table(RzCore *core, RzTable *t, RzBinObject *o, RzBinSection *section, RzList /*<char *>*/ *hashes) {

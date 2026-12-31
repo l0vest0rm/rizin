@@ -312,7 +312,9 @@ static RzPVector /*<RzBinSymbol *>*/ *mach0_symbols(RzBinFile *bf) {
 	RzSetU *symcache = rz_set_u_new();
 	bin = (struct MACH0_(obj_t) *)obj->bin_obj;
 	for (i = 0; !syms[i].last; i++) {
-		if (syms[i].name == NULL || syms[i].name[0] == '\0' || syms[i].addr < 100) {
+		// Relocatable object sections commonly start at zero, including valid method symbols.
+		if (syms[i].name == NULL || syms[i].name[0] == '\0' ||
+			(bin->hdr.filetype != MH_OBJECT && syms[i].addr < 100)) {
 			continue;
 		}
 		if (!(ptr = RZ_NEW0(RzBinSymbol))) {

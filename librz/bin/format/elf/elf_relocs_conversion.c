@@ -34,12 +34,13 @@ RZ_OWN RzBinSymbol *Elf_(rz_bin_elf_convert_symbol)(RZ_NONNULL ELFOBJ *bin, RZ_N
 	return result;
 }
 
-static RzBinSymbol *get_symbol(ELFOBJ *bin, ut32 ordinal) {
+static RzBinSymbol *get_symbol(ELFOBJ *bin, ut32 ordinal, ut64 *section_end) {
 	RzBinElfSymbol *symbol = Elf_(rz_bin_elf_get_symbol)(bin, ordinal);
 	if (!symbol) {
 		return NULL;
 	}
 
+	*section_end = symbol->section_end;
 	return Elf_(rz_bin_elf_convert_symbol)(bin, symbol);
 }
 
@@ -78,7 +79,7 @@ static RzBinReloc *reloc_convert_new(ELFOBJ *bin, RzBinElfReloc *rel) {
 	if (rel->sym) {
 		reloc->import = get_import(bin, rel->sym);
 		if (!reloc->import) {
-			reloc->symbol = get_symbol(bin, rel->sym);
+			reloc->symbol = get_symbol(bin, rel->sym, &reloc->target_section_end);
 		}
 	}
 	reloc->vaddr = rel->vaddr;

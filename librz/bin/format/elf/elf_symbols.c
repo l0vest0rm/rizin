@@ -229,6 +229,9 @@ static bool convert_elf_symbol_entry(ELFOBJ *bin, struct symbols_segment *segmen
 		if (Elf_(rz_bin_elf_is_relocatable)(bin) && section) {
 			elf_symbol->paddr = section->offset + (ut64)symbol->st_value * scale;
 			elf_symbol->vaddr = Elf_(rz_bin_elf_p2v)(bin, elf_symbol->paddr);
+			if (section->rva <= UT64_MAX - section->size && elf_symbol->vaddr >= section->rva) {
+				elf_symbol->section_end = section->rva + section->size;
+			}
 		} else {
 			elf_symbol->vaddr = (ut64)symbol->st_value * scale;
 			elf_symbol->paddr = Elf_(rz_bin_elf_v2p)(bin, elf_symbol->vaddr);

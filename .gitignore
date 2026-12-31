@@ -143,3 +143,4 @@ dist/windows/Output
 *.core
 .venv
 venv/
+/docs/mcp-wetype.md

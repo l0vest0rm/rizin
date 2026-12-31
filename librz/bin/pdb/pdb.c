@@ -52,9 +52,9 @@ static bool parse_streams(RzPdb *pdb) {
 	}
 	if (!(parse_stream(pdb, pdb->s_dbi->hdr.sym_record_stream, gdata_stream_parse, true) &&
 		    parse_stream(pdb, pdb->s_dbi->dbg_hdr.sn_section_hdr, pe_stream_parse, true) &&
-		    parse_stream(pdb, pdb->s_dbi->dbg_hdr.sn_section_hdr_orig, pe_stream_parse, true) &&
-		    parse_stream(pdb, pdb->s_dbi->dbg_hdr.sn_omap_to_src, omap_stream_parse, true) &&
-		    parse_stream(pdb, pdb->s_dbi->dbg_hdr.sn_omap_from_src, omap_stream_parse, true))) {
+		    (pdb->s_dbi->dbg_hdr.sn_section_hdr_orig == -1 || parse_stream(pdb, pdb->s_dbi->dbg_hdr.sn_section_hdr_orig, pe_stream_parse, false)) &&
+		    (pdb->s_dbi->dbg_hdr.sn_omap_to_src == -1 || parse_stream(pdb, pdb->s_dbi->dbg_hdr.sn_omap_to_src, omap_stream_parse, false)) &&
+		    (pdb->s_dbi->dbg_hdr.sn_omap_from_src == -1 || parse_stream(pdb, pdb->s_dbi->dbg_hdr.sn_omap_from_src, omap_stream_parse, false)))) {
 		return false;
 	}
 	if (pdb->s_dbi->modules) {
@@ -202,7 +202,7 @@ static RzPdbMsfStreamDirectory *pdb7_extract_msf_stream_directory(RzPdb *pdb) {
 			RZ_FREE(block_map);
 			goto error;
 		}
-		if (block_idx > pdb->super_block->num_blocks) {
+		if (block_idx >= pdb->super_block->num_blocks) {
 			RZ_LOG_ERROR("Error block index.\n");
 			RZ_FREE(block_map);
 			goto error;
@@ -268,7 +268,7 @@ static RzPdbMsfStreamDirectory *pdb7_extract_msf_stream_directory(RzPdb *pdb) {
 		}
 		msd->StreamSizes[i] = stream_size;
 		ut64 blocks = count_blocks(stream_size, pdb->super_block->block_size);
-		if (blocks > max_blocks - total_blocks) {
+		if (blocks > max_blocks - total_blocks || total_blocks + blocks > pdb->super_block->num_blocks) {
 			RZ_LOG_ERROR("Error stream directory size.\n");
 			rz_buf_free(msd->sd);
 			RZ_FREE(msd->StreamSizes);
@@ -381,7 +381,9 @@ RZ_API RZ_OWN RzPdb *rz_bin_pdb_parse_from_buf(RZ_NONNULL const RzBuffer *buf) {
 		pdb->super_block->num_blocks > 0 &&
 		(ut64)pdb->super_block->num_blocks * pdb->super_block->block_size == bufsize &&
 		pdb->super_block->free_block_map_block < pdb->super_block->num_blocks &&
-		pdb->super_block->num_directory_bytes > 0;
+		pdb->super_block->num_directory_bytes > 0 &&
+		pdb->super_block->num_directory_bytes <= bufsize &&
+		pdb->super_block->block_map_addr < pdb->super_block->num_blocks;
 	if (!valid) {
 		RZ_LOG_ERROR("Invalid MSF superblock!\n");
 		goto error;
@@ -415,7 +417,9 @@ RZ_API void rz_bin_pdb_free(RzPdb *pdb) {
 	dbi_stream_free(pdb->s_dbi);
 	gdata_stream_free(pdb->s_gdata);
 	omap_stream_free(pdb->s_omap);
+	omap_stream_free(pdb->s_omap_to_src);
 	tpi_stream_free(pdb->s_tpi);
 	pe_stream_free(pdb->s_pe);
+	pe_stream_free(pdb->s_pe_original);
 	free(pdb);
 }

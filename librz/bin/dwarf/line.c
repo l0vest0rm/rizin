@@ -16,6 +16,7 @@ typedef RzPVector /*<char *>*/ FilePathCache;
 
 typedef struct {
 	ut64 address;
+	ut64 section_end;
 	ut64 op_index;
 	ut64 file;
 	ut64 line;
@@ -412,7 +413,7 @@ static bool LineOp_ext(
 
 	switch (op->ext_opcode) {
 	case DW_LNE_set_address: {
-		RET_FALSE_IF_FAIL(R_read_address(R, &op->args.set_address, hdr->encoding.address_size));
+		RET_FALSE_IF_FAIL(R_read_pc(R, &op->args.set_address, hdr->encoding.address_size, &op->args.section_end));
 		break;
 	}
 	case DW_LNE_define_file: {
@@ -495,6 +496,7 @@ static void SMRegisters_reset(
 	SMRegisters *regs) {
 	rz_return_if_fail(hdr && regs);
 	regs->address = 0;
+	regs->section_end = 0;
 	regs->file = 1;
 	regs->line = 1;
 	regs->column = 0;
@@ -506,7 +508,19 @@ static void SMRegisters_reset(
 	regs->isa = 0;
 }
 
+/** Keep invalid sequences unresolved until the next explicit set_address. */
+static void advance_pc(SMRegisters *regs, ut64 count, ut64 scale) {
+	if (scale && count > (UT64_MAX - regs->address) / scale) {
+		regs->address = UT64_MAX;
+	} else {
+		regs->address += count * scale;
+	}
+}
+
 static void store_line_sample(DWLineContext *ctx) {
+	if (ctx->line->R->relocate_addresses && ctx->regs->address >= ctx->regs->section_end) {
+		ctx->regs->address = UT64_MAX;
+	}
 	const char *filepath = full_file_path_cached(ctx, ctx->regs->file);
 	rz_bin_source_line_info_builder_push_sample(
 		ctx->source_line_info_builder, ctx->regs->address, (ut32)ctx->regs->line, (ut32)ctx->regs->column, filepath);
@@ -528,7 +542,7 @@ static bool LineOp_run(
 			ctx->regs->basic_block = 0;
 			break;
 		case DW_LNS_advance_pc:
-			ctx->regs->address += op->args.advance_pc * ctx->hdr->min_inst_len;
+			advance_pc(ctx->regs, op->args.advance_pc, ctx->hdr->min_inst_len);
 			break;
 		case DW_LNS_advance_line:
 			ctx->regs->line += op->args.advance_line;
@@ -546,10 +560,10 @@ static bool LineOp_run(
 			ctx->regs->basic_block = 1;
 			break;
 		case DW_LNS_const_add_pc:
-			ctx->regs->address += LineHdr_spec_op_advance_pc(ctx->hdr, 255);
+			advance_pc(ctx->regs, LineHdr_spec_op_advance_pc(ctx->hdr, 255), 1);
 			break;
 		case DW_LNS_fixed_advance_pc:
-			ctx->regs->address += op->args.fixed_advance_pc;
+			advance_pc(ctx->regs, op->args.fixed_advance_pc, 1);
 			break;
 		case DW_LNS_set_prologue_end:
 			ctx->regs->prologue_end = ~0;
@@ -574,6 +588,7 @@ static bool LineOp_run(
 			break;
 		case DW_LNE_set_address:
 			ctx->regs->address = op->args.set_address;
+			ctx->regs->section_end = op->args.section_end;
 			break;
 		case DW_LNE_define_file:
 			rz_vector_push(&ctx->hdr->file_names, &op->args.define_file);
@@ -586,7 +601,7 @@ static bool LineOp_run(
 		}
 		break;
 	case RZ_BIN_DWARF_LINE_OP_TYPE_SPEC:
-		ctx->regs->address += LineHdr_spec_op_advance_pc(ctx->hdr, op->opcode);
+		advance_pc(ctx->regs, LineHdr_spec_op_advance_pc(ctx->hdr, op->opcode), 1);
 		ctx->regs->line += LineHdr_spec_op_advance_line(ctx->hdr, op->opcode);
 		store_line_sample(ctx);
 		ctx->regs->basic_block = 0;

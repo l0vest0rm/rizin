@@ -683,6 +683,7 @@ typedef struct rz_bin_class_t {
 	ut64 addr; ///< Virtual address pointing to some objc metadata
 	RzList /*<RzBinSymbol *>*/ *methods;
 	RzList /*<RzBinClassField *>*/ *fields;
+	bool methods_incomplete; ///< A loader detected an incomplete method list; absence is not proof of completeness.
 } RzBinClass;
 
 #define RzBinSectionName   rz_offsetof(RzBinSection, name)
@@ -775,6 +776,7 @@ typedef struct rz_bin_reloc_t {
 	ut64 paddr;
 	ut64 target_vaddr; ///< the target address that the patched reloc points to
 	ut64 section_vaddr; ///< the subsection address
+	ut64 target_section_end; ///< Exclusive VA limit of the symbol's defining section, if known.
 	ut32 visibility;
 	bool additive;
 	const char *print_name; ///< Name of the relocation type. NULL if none is specified. Not setting this field is deprecated.
@@ -1111,6 +1113,7 @@ static inline bool rz_bin_file_rclass_is(RzBinFile *bf, const char *x) {
 }
 
 // binobject functions
+RZ_API bool rz_bin_dwarf_address_shift(RZ_NONNULL RzBinObject *obj, RZ_NONNULL ut64 *shift, RZ_NONNULL bool *relocated);
 RZ_API ut64 rz_bin_object_addr_with_base(RzBinObject *o, ut64 addr);
 RZ_API ut64 rz_bin_object_get_vaddr(RzBinObject *o, ut64 paddr, ut64 vaddr);
 RZ_API RZ_BORROW const RzBinAddr *rz_bin_object_get_special_symbol(RZ_NULLABLE RzBinObject *o, RzBinSpecialSymbol sym);

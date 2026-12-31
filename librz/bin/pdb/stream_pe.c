@@ -19,17 +19,20 @@ static bool parse_image_header(PeImageSectionHeader *hdr, RzBuffer *buf) {
 
 RZ_IPI bool pe_stream_parse(RzPdb *pdb, RzPdbMsfStream *stream) {
 	rz_return_val_if_fail(pdb && stream, false);
-	if (!pdb->s_pe) {
-		pdb->s_pe = RZ_NEW0(RzPdbPeStream);
+	RzPdbPeStream **slot = stream->stream_idx == (ut16)pdb->s_dbi->dbg_hdr.sn_section_hdr_orig
+		? &pdb->s_pe_original : &pdb->s_pe;
+	if (*slot) {
+		return false;
 	}
 	RzBuffer *buf = stream->stream_data;
-	RzPdbPeStream *s = pdb->s_pe;
+	RzPdbPeStream *s = *slot = RZ_NEW0(RzPdbPeStream);
 	if (!s) {
 		RZ_LOG_ERROR("Error allocating memory.\n");
 		return false;
 	}
+	s->sections_hdrs = rz_list_newf(free);
 	if (!s->sections_hdrs) {
-		s->sections_hdrs = rz_list_newf(free);
+		return false;
 	}
 	ut32 size = rz_buf_size(buf);
 	ut32 read_len = 0;
@@ -48,7 +51,10 @@ RZ_IPI bool pe_stream_parse(RzPdb *pdb, RzPdbMsfStream *stream) {
 		}
 
 		read_len += sizeof(PeImageSectionHeader);
-		rz_list_append(s->sections_hdrs, hdr);
+		if (!rz_list_append(s->sections_hdrs, hdr)) {
+			free(hdr);
+			return false;
+		}
 	}
 	return true;
 }

@@ -3653,6 +3653,14 @@ static void function_print_to_json(RzCore *core, RzAnalysisFunction *fcn, RzCmdS
 	pj_end(state->d.pj);
 }
 
+/** Append one function using the same fields as the JSON function list. */
+RZ_API bool rz_core_analysis_function_json(RZ_NONNULL RzCore *core, RZ_NONNULL RzAnalysisFunction *fcn, RZ_NONNULL PJ *pj) {
+	rz_return_val_if_fail(core && fcn && pj, false);
+	RzCmdStateOutput state = { .mode = RZ_OUTPUT_MODE_JSON, .d = { .pj = pj } };
+	function_print_to_json(core, fcn, &state);
+	return true;
+}
+
 static void function_list_print_to_json(RzCore *core, RzList /*<RzAnalysisFunction *>*/ *list, RzCmdStateOutput *state) {
 	RzListIter *it;
 	RzAnalysisFunction *fcn;

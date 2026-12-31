@@ -843,6 +843,22 @@ RzBinWasmObj *rz_bin_wasm_init(RzBinFile *bf, RzBuffer *buf) {
 	bin->g_memories = rz_bin_wasm_get_memories(bin);
 	bin->g_globals = rz_bin_wasm_get_globals(bin);
 	bin->g_codes = rz_bin_wasm_get_codes(bin);
+	RzListIter *it;
+	RzBinWasmImportEntry *import;
+	rz_list_foreach (bin->g_imports, it, import) {
+		if (import->kind == RZ_BIN_WASM_EXTERNALKIND_Function) {
+			bin->imported_functions++;
+		}
+	}
+	if (!rz_list_empty(bin->g_codes)) {
+		bin->code_offsets = RZ_NEWS(ut32, rz_list_length(bin->g_codes));
+		if (bin->code_offsets) {
+			RzBinWasmCodeEntry *code;
+			rz_list_foreach (bin->g_codes, it, code) {
+				bin->code_offsets[bin->code_count++] = code->code;
+			}
+		}
+	}
 	bin->g_datas = rz_bin_wasm_get_datas(bin);
 
 	bin->g_names = rz_bin_wasm_get_custom_names(bin);
@@ -875,6 +891,7 @@ void rz_bin_wasm_destroy(RzBinFile *bf) {
 	rz_list_free(bin->g_datas);
 	rz_list_free(bin->g_names);
 
+	free(bin->code_offsets);
 	free(bin->g_start);
 	free(bin);
 	bf->o->bin_obj = NULL;
@@ -1024,12 +1041,11 @@ ut32 rz_bin_wasm_get_entrypoint(RzBinWasmObj *bin) {
 		rz_list_free(secs);
 		return 0;
 	}
-	// FIX: entrypoint can be also an import
-	if (!bin->g_codes) {
+	if (!bin->g_codes || start->index < bin->imported_functions) {
 		rz_list_free(secs);
 		return 0;
 	}
-	func = rz_list_get_n(bin->g_codes, start->index);
+	func = rz_list_get_n(bin->g_codes, start->index - bin->imported_functions);
 	rz_list_free(secs);
 	return (ut32)(func ? func->code : 0);
 }

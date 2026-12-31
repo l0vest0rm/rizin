@@ -127,7 +127,7 @@ static bool symbol_dump(RzPdb *pdb, const PDBSymbol *symbol, void *u) {
 	PJ *pj = ctx->state->d.pj;
 	if (symbol->kind == PDB_Public) {
 		const PDBSPublic *public = symbol->data;
-		PeImageSectionHeader *sctn_header = pdb_section_hdr_by_index(pdb->s_pe, public->offset.section_index);
+		PeImageSectionHeader *sctn_header = pdb_section_hdr_by_index(pdb->s_pe_original ? pdb->s_pe_original : pdb->s_pe, public->offset.section_index);
 		if (!sctn_header) {
 			return true;
 		}

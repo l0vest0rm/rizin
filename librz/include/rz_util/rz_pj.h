@@ -14,11 +14,14 @@ typedef struct pj_t {
 	bool is_first;
 	bool is_key;
 	char braces[RZ_PRINT_JSON_DEPTH_LIMIT];
-	st64 level; ///< Current nesting depth. 0 = top-level, >0 = inside braces, <0 = error (depth limit exceeded).
+	st64 level; ///< Current nesting depth. Negative on error.
+	size_t capacity; ///< Optional output capacity including NUL. Zero for ordinary writers.
 } PJ;
 
 /* lifecycle */
 RZ_API PJ *pj_new(void);
+RZ_API RZ_OWN PJ *pj_new_limited(size_t max_bytes);
+RZ_API bool pj_overflowed(RZ_NONNULL const PJ *j);
 RZ_API void pj_free(PJ *j);
 RZ_API void pj_reset(PJ *j); // clear the pj contents, but keep the buffer allocated to re-use it
 RZ_API char *pj_drain(PJ *j);

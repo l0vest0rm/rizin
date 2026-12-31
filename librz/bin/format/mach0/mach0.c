@@ -2926,7 +2926,8 @@ RZ_IPI RZ_OWN RzPVector /*<RzBinMap *>*/ *MACH0_(get_maps_unpatched)(RZ_BORROW R
 		if (!map) {
 			break;
 		}
-		map->psize = seg->vmsize;
+		// VM padding and zero-fill are not backed by bytes from this slice.
+		map->psize = seg->filesize;
 		map->vaddr = seg->vmaddr;
 		map->vsize = seg->vmsize;
 		map->name = rz_str_ndup(seg->segname, MACH0_NAME_SIZE);
@@ -2934,7 +2935,7 @@ RZ_IPI RZ_OWN RzPVector /*<RzBinMap *>*/ *MACH0_(get_maps_unpatched)(RZ_BORROW R
 		map->perm = prot2perm(seg->initprot);
 		// boffset is relevant for fatmach0 where the mach0 is located boffset into the whole file
 		// the rebasing vfile above however is based at the mach0 already
-		map->paddr = seg->fileoff + boffset;
+		map->paddr = UT64_ADD_OVFCHK(seg->fileoff, boffset) ? UT64_MAX : seg->fileoff + boffset;
 		rz_pvector_push(ret, map);
 	}
 	return ret;
@@ -3816,8 +3817,8 @@ RZ_IPI bool MACH0_(has_ptr_auth)(RZ_NONNULL const struct MACH0_(obj_t) * bin) {
 	}
 
 	// if we have arm64e then probably we have ARM PAC support
-	const ut32 subtype = (bin->hdr.cpusubtype & CPU_SUBTYPE_MASK);
-	return bin->hdr.cputype == CPU_TYPE_ARM64 && subtype == CPU_SUBTYPE_ARM64E;
+	const ut32 subtype = bin->hdr.cpusubtype & ~CPU_SUBTYPE_MASK;
+	return bin->hdr.cputype == CPU_TYPE_ARM64 && (subtype == CPU_SUBTYPE_ARM64E || subtype == CPU_SUBTYPE_ARM64E_X1);
 }
 
 static bool mach0_find_entitlement(const struct MACH0_(obj_t) * bin, const char *key, bool *boolean) {

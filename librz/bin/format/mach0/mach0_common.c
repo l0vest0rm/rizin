@@ -163,10 +163,12 @@ RZ_IPI RZ_NONNULL const char *rz_mach0_cpusubtype_tostring(ut32 cputype, ut32 cp
 		default: return "Unknown HPPA subtype";
 		}
 	case CPU_TYPE_ARM64:
-		switch (cpusubtype & CPU_SUBTYPE_ID_MASK) {
+		switch (cpusubtype & ~CPU_SUBTYPE_MASK) {
 		case CPU_SUBTYPE_ARM64_ALL: return "all";
 		case CPU_SUBTYPE_ARM64_V8: return "arm64v8";
 		case CPU_SUBTYPE_ARM64E: return "arm64e";
+		case CPU_SUBTYPE_ARM64_X1: return "arm64.x1";
+		case CPU_SUBTYPE_ARM64E_X1: return "arm64e.x1";
 		default: return "Unknown arm64 subtype";
 		}
 	case CPU_TYPE_ARM64_32:

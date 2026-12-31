@@ -16,6 +16,7 @@
 #endif
 
 #define METHOD_LIST_FLAG_IS_SMALL     0x80000000
+#define METHOD_LIST_FLAG_DIRECT_SEL   0x40000000
 #define METHOD_LIST_FLAG_IS_PREOPT    0x3
 #define METHOD_LIST_ENTSIZE_FLAG_MASK 0xffff0003
 
@@ -477,7 +478,7 @@ error:
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-static void get_method_list_t(mach0_ut p, RzBinFile *bf, RzBuffer *buf, char *class_name, RzBinClass *klass, bool is_static, objc_cache_opt_info *oi) {
+static bool read_method_list(mach0_ut p, RzBinFile *bf, RzBuffer *buf, char *class_name, RzBinClass *klass, bool is_static, objc_cache_opt_info *oi) {
 	struct MACH0_(SMethodList) ml;
 	mach0_ut r;
 	ut32 offset, left, i;
@@ -491,59 +492,51 @@ static void get_method_list_t(mach0_ut p, RzBinFile *bf, RzBuffer *buf, char *cl
 	RzBinSymbol *method = NULL;
 	if (!bf || !bf->o || !bf->o->bin_obj || !bf->o->info) {
 		RZ_LOG_ERROR("Invalid RzBinFile pointer\n");
-		return;
+		return false;
 	}
 	bigendian = bf->o->info->big_endian;
 	r = va2pa(p, &offset, &left, bf);
 	if (!r) {
-		return;
+		return false;
 	}
 	memset(&ml, '\0', sizeof(struct MACH0_(SMethodList)));
 
 	if (r + left < r || r + sizeof(struct MACH0_(SMethodList)) < r) {
-		return;
+		return false;
 	}
 	if (r > bf->size) {
-		return;
+		return false;
 	}
 	if (r + sizeof(struct MACH0_(SMethodList)) > bf->size) {
-		return;
+		return false;
 	}
-	if (left < sizeof(struct MACH0_(SMethodList))) {
-		if (rz_buf_read_at(buf, r, sml, left) != left) {
-			return;
-		}
-	} else {
-		len = rz_buf_read_at(buf, r, sml, sizeof(struct MACH0_(SMethodList)));
-		if (len != sizeof(struct MACH0_(SMethodList))) {
-			return;
-		}
+	if (left < sizeof(sml) || rz_buf_read_at(buf, r, sml, sizeof(sml)) != sizeof(sml)) {
+		return false;
 	}
 	ml.entsize = rz_read_ble(&sml[0], bigendian, 32);
 	ml.count = rz_read_ble(&sml[4], bigendian, 32);
-	if (ml.count < 1 || ml.count > ST32_MAX) {
-		return;
-	}
-	if (r + (ml.count * (ml.entsize & ~METHOD_LIST_ENTSIZE_FLAG_MASK)) > bf->size) {
-		return;
-	}
-
 	bool is_small = (ml.entsize & METHOD_LIST_FLAG_IS_SMALL) != 0;
-	ut8 mlflags = ml.entsize & 0x3;
-
-	p += sizeof(struct MACH0_(SMethodList));
-	offset += sizeof(struct MACH0_(SMethodList));
-
+	bool direct = (ml.entsize & METHOD_LIST_FLAG_DIRECT_SEL) || (ml.entsize & 3) == METHOD_LIST_FLAG_IS_PREOPT;
+	size_t stride = ml.entsize & ~METHOD_LIST_ENTSIZE_FLAG_MASK;
 	size_t read_size = is_small ? 3 * sizeof(ut32) : sizeof(struct MACH0_(SMethod));
+	// The encoded stride may include padding. Validate the entire list before indexing any method.
+	ut64 available = RZ_MIN(bf->size - r, left) - sizeof(sml);
+	if (!ml.count) {
+		return true;
+	}
+	if (stride < read_size || ml.count > available / stride) {
+		return false;
+	}
+	p += sizeof(sml);
 
 	for (i = 0; i < ml.count; i++) {
 		r = va2pa(p, &offset, &left, bf);
 		if (!r || r == -1) {
-			return;
+			return false;
 		}
 
 		if (!(method = RZ_NEW0(RzBinSymbol))) {
-			return;
+			return false;
 		}
 		struct MACH0_(SMethod) m;
 		memset(&m, '\0', sizeof(struct MACH0_(SMethod)));
@@ -556,15 +549,8 @@ static void get_method_list_t(mach0_ut p, RzBinFile *bf, RzBuffer *buf, char *cl
 		if (r + read_size > bf->size) {
 			goto error;
 		}
-		if (left < read_size) {
-			if (rz_buf_read_at(buf, r, sm, left) != left) {
-				goto error;
-			}
-		} else {
-			len = rz_buf_read_at(buf, r, sm, read_size);
-			if (len != read_size) {
-				goto error;
-			}
+		if (left < read_size || rz_buf_read_at(buf, r, sm, read_size) != read_size) {
+			goto error;
 		}
 		if (!is_small) {
 			m.name = rz_read_ble(&sm[0], bigendian, 8 * sizeof(mach0_ut));
@@ -578,7 +564,7 @@ static void get_method_list_t(mach0_ut p, RzBinFile *bf, RzBuffer *buf, char *cl
 			} else {
 				name = p + name_offset;
 			}
-			if (mlflags != METHOD_LIST_FLAG_IS_PREOPT) {
+			if (!direct) {
 				r = va2pa(name, &offset, &left, bf);
 				if (!r) {
 					goto error;
@@ -603,22 +589,37 @@ static void get_method_list_t(mach0_ut p, RzBinFile *bf, RzBuffer *buf, char *cl
 			if (r + left < r) {
 				goto error;
 			}
-			if (r > bf->size || r + MAX_CLASS_NAME_LEN > bf->size) {
+			if (r >= bf->size) {
 				goto error;
 			}
 			if (bin->is_encrypted) {
 				name = rz_str_dup("some_encrypted_data");
-				left = strlen(name) + 1;
 			} else {
-				int name_len = RZ_MIN(MAX_CLASS_NAME_LEN, left);
+				int name_len = RZ_MIN(MAX_CLASS_NAME_LEN, RZ_MIN(left, bf->size - r));
 				name = malloc(name_len + 1);
-				len = rz_buf_read_at(buf, r, (ut8 *)name, name_len);
-				name[name_len] = 0;
-				if (len < 1) {
+				if (!name || !name_len) {
 					goto error;
 				}
+				len = rz_buf_read_at(buf, r, (ut8 *)name, name_len);
+				if (len != name_len) {
+					goto error;
+				}
+				if (!memchr(name, 0, name_len)) {
+					klass->methods_incomplete = true;
+					RZ_FREE(method);
+					goto next;
+				}
+			}
+			if (!name || !*name) {
+				klass->methods_incomplete = true;
+				RZ_FREE(method);
+				goto next;
 			}
 			copy_sym_name_with_namespace(class_name, name, method);
+		} else {
+			klass->methods_incomplete = true;
+			RZ_FREE(method);
+			goto next;
 		}
 
 		r = va2pa(m.types, NULL, &left, bf);
@@ -669,14 +670,15 @@ static void get_method_list_t(mach0_ut p, RzBinFile *bf, RzBuffer *buf, char *cl
 				method->vaddr <<= 1;
 			}
 		}
-		rz_list_append(klass->methods, method);
+		if (!rz_list_append(klass->methods, method)) {
+			goto error;
+		}
 	next:
-		p += read_size;
-		offset += read_size;
+		p += stride;
 		RZ_FREE(name);
 		RZ_FREE(rtype);
 	}
-	return;
+	return true;
 error:
 	RZ_FREE(name);
 	RZ_FREE(rtype);
@@ -685,7 +687,13 @@ error:
 		RZ_FREE(method->classname);
 	}
 	RZ_FREE(method);
-	return;
+	return false;
+}
+
+static void get_method_list_t(mach0_ut p, RzBinFile *bf, RzBuffer *buf, char *class_name, RzBinClass *klass, bool is_static, objc_cache_opt_info *oi) {
+	if (!read_method_list(p, bf, buf, class_name, klass, is_static, oi)) {
+		klass->methods_incomplete = true;
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////

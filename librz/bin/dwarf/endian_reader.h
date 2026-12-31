@@ -10,6 +10,7 @@
 RZ_IPI RZ_OWN RzBinEndianReader *rz_bin_dwarf_section_reader(
 	RZ_BORROW RZ_NONNULL RzBinFile *binfile,
 	RZ_BORROW RZ_NONNULL RzBinSection *section);
+RZ_IPI bool R_read_pc(RzBinEndianReader *R, ut64 *out, ut8 address_size, ut64 *section_end);
 RZ_IPI ut64 R_relocate(RzBinEndianReader *R, ut64 offset, ut64 value);
 
 static inline RzBinEndianReader *RzBinEndianReader_new(
@@ -148,7 +149,7 @@ static inline bool R_read_cstring(RzBinEndianReader *R, const char **x) {
 
 static inline bool R_read(RzBinEndianReader *R, ut8 *x, ut64 length) {
 	rz_return_val_if_fail(R && x && length, false);
-	if (!(R->data && R->offset + length <= R->length)) {
+	if (!R->data || length > R_remain(R)) {
 		return false;
 	}
 	rz_mem_copy(x, length, R_data(R), R_remain(R));
@@ -174,6 +175,7 @@ static inline bool R_split(RzBinEndianReader *R, ut64 length, RzBinEndianReader 
 		return false;
 	}
 	memcpy(o, R, sizeof(RzBinEndianReader));
+	o->section_offset = R->section_offset + R->offset;
 	o->data = R_data(R);
 	o->offset = 0;
 	o->length = length;

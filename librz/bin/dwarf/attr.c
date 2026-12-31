@@ -21,7 +21,7 @@ RZ_IPI bool RzBinDwarfAttr_parse(
 	switch (attr->form) {
 	case DW_FORM_addr:
 		value->kind = RzBinDwarfAttr_Addr;
-		RET_FALSE_IF_FAIL(R_read_address(R, &value->u64, address_size));
+		RET_FALSE_IF_FAIL(R_read_pc(R, &value->u64, address_size, NULL));
 		break;
 	case DW_FORM_data1:
 		value->kind = RzBinDwarfAttr_UConstant;

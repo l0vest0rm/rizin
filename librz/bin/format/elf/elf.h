@@ -137,6 +137,7 @@ typedef struct Elf_(rz_bin_elf_segment_t) {
 } RzBinElfSegment;
 
 typedef struct rz_bin_elf_symbol_t {
+	ut64 section_end; ///< Exclusive object VA limit of an ET_REL definition, or zero.
 	ut64 paddr;
 	ut64 vaddr;
 	ut64 size;

@@ -5,129 +5,106 @@
 
 #include "pdb.h"
 
+struct rz_pdb_omap_stream_t {
+	OmapEntry *entries;
+	size_t count;
+};
+
 RZ_IPI bool omap_stream_parse(RzPdb *pdb, RzPdbMsfStream *stream) {
 	rz_return_val_if_fail(pdb && stream, false);
-	if (!pdb->s_omap) {
-		pdb->s_omap = RZ_NEW0(RzPdbOmapStream);
-	}
+	RzPdbOmapStream **slot = stream->stream_idx == (ut16)pdb->s_dbi->dbg_hdr.sn_omap_to_src
+		? &pdb->s_omap_to_src
+		: &pdb->s_omap;
 	RzBuffer *buf = stream->stream_data;
-	RzPdbOmapStream *s = pdb->s_omap;
-	if (!s) {
-		RZ_LOG_ERROR("Error allocating memory.\n");
+	ut64 size = rz_buf_size(buf);
+	if (*slot || !size || size % 8 || size > UT32_MAX) {
 		return false;
 	}
-	if (!s->entries) {
-		s->entries = rz_list_newf(free);
+	RzPdbOmapStream *map = RZ_NEW0(RzPdbOmapStream);
+	if (!map) {
+		return false;
 	}
-	ut32 size = rz_buf_size(buf);
-	ut32 read_len = 0;
-	while (read_len < size) {
-		OmapEntry *entry = RZ_NEW0(OmapEntry);
-		if (!entry) {
-			rz_list_free(s->entries);
-			s->entries = NULL;
-			return false;
-		}
+	map->count = size / 8;
+	map->entries = RZ_NEWS(OmapEntry, map->count);
+	if (!map->entries) {
+		free(map);
+		return false;
+	}
+	for (size_t i = 0; i < map->count; i++) {
+		OmapEntry *entry = &map->entries[i];
 		if (!rz_buf_read_le32(buf, &entry->from) ||
-			!rz_buf_read_le32(buf, &entry->to)) {
-			free(entry);
-			rz_list_free(s->entries);
-			s->entries = NULL;
+			!rz_buf_read_le32(buf, &entry->to) ||
+			(i && entry->from <= map->entries[i - 1].from)) {
+			omap_stream_free(map);
 			return false;
 		}
-		read_len += sizeof(ut32) * 2;
-		rz_list_append(s->entries, entry);
 	}
+	*slot = map;
 	return true;
 }
 
 RZ_IPI void omap_stream_free(RzPdbOmapStream *stream) {
-	if (!stream) {
-		return;
+	if (stream) {
+		free(stream->entries);
+		free(stream);
 	}
-	rz_list_free(stream->entries);
-	free(stream->froms);
-	free(stream);
 }
 
-static int cmp_ut64(const void *pa, const void *pb) {
-	ut64 a = *(ut64 *)pb;
-	ut64 b = *(ut64 *)pa;
-	if (a < b) {
-		return -1;
+/** Each key starts an interval; a zero destination discards the interval. */
+static ut64 pdb_omap_remap(const RzPdbOmapStream *map, ut64 address) {
+	size_t low = 0, high = map->count;
+	while (low < high) {
+		size_t mid = low + (high - low) / 2;
+		if (map->entries[mid].from <= address) {
+			low = mid + 1;
+		} else {
+			high = mid;
+		}
 	}
-	if (a > b) {
-		return 1;
+	if (!low) {
+		return UT64_MAX;
 	}
-	return 0;
+	const OmapEntry *entry = &map->entries[low - 1];
+	ut64 result = entry->to + (address - entry->from);
+	return entry->to && result <= UT32_MAX ? result : UT64_MAX;
 }
 
 /**
- * \brief return remapped symbol address
- *
- * \param omap_stream RzPdbOmapStream
- * \param address Where to remap
- * \return int
+ * \brief Convert a CodeView section offset to its pre-optimization RVA.
+ * \return UT64_MAX for missing source sections or an invalid offset.
  */
-static ut64 pdb_omap_remap(RZ_NONNULL RzPdbOmapStream *omap_stream, ut64 address) {
-	OmapEntry *omap_entry = 0;
-	RzListIter *it = 0;
-	int i = 0;
-
-	if (!omap_stream) {
-		return address;
+RZ_API ut64 rz_bin_pdb_source_rva(
+	RZ_BORROW RZ_NONNULL const RzPdb *pdb,
+	RZ_BORROW RZ_NONNULL const PDBSectionOffset *section_offset) {
+	rz_return_val_if_fail(pdb && section_offset, UT64_MAX);
+	const RzPdbPeStream *source = pdb->s_pe_original;
+	if (!source && !pdb->s_omap && !pdb->s_omap_to_src) {
+		source = pdb->s_pe;
 	}
-
-	ut32 len = rz_list_length(omap_stream->entries);
-
-	if (omap_stream->froms == 0) {
-		omap_stream->froms = (ut64 *)malloc(sizeof(ut64) * len);
-		if (!omap_stream->froms) {
-			return -1;
-		}
-		it = rz_list_iterator(omap_stream->entries);
-		while (it) {
-			omap_entry = (OmapEntry *)rz_list_val(it);
-			omap_stream->froms[i] = omap_entry->from;
-			i++;
-			it = rz_list_next(it);
-		}
+	if (!source || !section_offset->section_index) {
+		return UT64_MAX;
 	}
-
-	const ut64 *p = bsearch(&address, omap_stream->froms, len, sizeof(ut64), cmp_ut64);
-	if (!p) {
-		return -1;
+	const PeImageSectionHeader *hdr = pdb_section_hdr_by_index(source, section_offset->section_index);
+	if (!hdr || section_offset->offset >= RZ_MAX(hdr->misc.virtual_address, hdr->size_of_raw_data)) {
+		return UT64_MAX;
 	}
-
-	omap_entry = (OmapEntry *)rz_list_get_n(omap_stream->entries, *p);
-	if (!omap_entry) {
-		return -1;
-	}
-	if (omap_entry->to == 0) {
-		return omap_entry->to;
-	}
-	return omap_entry->to + (address - omap_entry->from);
+	ut64 rva = (ut64)hdr->virtual_address + section_offset->offset;
+	return rva <= UT32_MAX ? rva : UT64_MAX;
 }
 
 /**
- * \brief Convert the section offset to relative virtual address
- *
- * \param pdb The PDB reference
- * \param section_offset The section offset
- * \return The relative virtual address
+ * \brief Convert a CodeView section offset to a final image RVA.
+ * \return UT64_MAX if unmapped, discarded or missing the forward OMAP.
  */
 RZ_API ut64 rz_bin_pdb_to_rva(
 	RZ_BORROW RZ_NONNULL const RzPdb *pdb,
 	RZ_BORROW RZ_NONNULL const PDBSectionOffset *section_offset) {
-	static const ut64 DEFAULT = UT64_MAX;
-	rz_return_val_if_fail(pdb && pdb->s_pe && section_offset, DEFAULT);
-	PeImageSectionHeader *section_hdr = pdb_section_hdr_by_index(pdb->s_pe, section_offset->section_index);
-	if (!section_hdr) {
-		return DEFAULT;
+	ut64 rva = rz_bin_pdb_source_rva(pdb, section_offset);
+	if (rva == UT64_MAX) {
+		return UT64_MAX;
 	}
-	ut64 internal_rva = section_offset->offset + section_hdr->virtual_address;
 	if (pdb->s_omap) {
-		return pdb_omap_remap(pdb->s_omap, internal_rva);
+		return pdb_omap_remap(pdb->s_omap, rva);
 	}
-	return internal_rva;
+	return pdb->s_pe_original || pdb->s_omap_to_src ? UT64_MAX : rva;
 }

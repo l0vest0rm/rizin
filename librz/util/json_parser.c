@@ -475,6 +475,17 @@ RZ_API RzJson *rz_json_parse(char *text) {
 }
 
 /**
+ * \brief Validate exactly one strict JSON value without modifying the input.
+ * \param text NUL-terminated JSON text, optionally surrounded by JSON whitespace.
+ * \return false on empty input, comments, malformed data or trailing values.
+ */
+RZ_API bool rz_json_validate_single(RZ_NONNULL const char *text) {
+	rz_return_val_if_fail(text, false);
+	char *end = parse_value(NULL, NULL, skip_whitespace((char *)text, true), true, 0);
+	return end && !*skip_whitespace(end, true);
+}
+
+/**
  * \brief Validate that \p text is a stream of zero or more strict RFC 8259 JSON values.
  * \param text NUL-terminated string to validate without modifying it or allocating nodes.
  * \return true if every value in the stream is valid RFC 8259 JSON with no trailing garbage.

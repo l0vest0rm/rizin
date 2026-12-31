@@ -315,6 +315,9 @@ jobs:
               export ASAN_LD_PRELOAD=$(${CC} -print-file-name=libasan.so)
             fi
           fi
+          if [ "$RUNNER_OS" == "macOS" ]; then
+            meson test -C build --suite mcp -j 2 --print-errorlogs
+          fi
           meson test -C build --suite integration --print-errorlogs
           cd test
           if [ "$RUNNER_OS" == "macOS" ]; then
@@ -850,6 +853,7 @@ jobs:
     runs-on: ${{ matrix.system }}
     needs: [ build-macos-pkg ]
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: rizin.pkg
@@ -858,6 +862,9 @@ jobs:
         run: sudo installer -pkg ./rizin.pkg -target /
       - name: Check that installed rizin runs
         run: rizin -qcq /bin/ls
+      - name: Verify installed macOS MCP server
+        timeout-minutes: 5
+        run: python3 scripts/verify_mcp_native.py /usr/local/bin/rz-mcp
       - name: Check that libraries can be used
         run: |
           echo -e "#include <rz_util.h>\nint main(int argc, char **argv) { return rz_str_newf (\"%s\", argv[0]) != NULL? 0: 1; }" > test.c

@@ -1671,7 +1671,7 @@ static bool function_from_die(
 		RZ_LOG_ERROR("DWARF function saving failed [0x%" PFMT64x "]\n", fcn->low_pc);
 		goto cleanup;
 	}
-	if (fcn->low_pc > 0) {
+	if (fcn->low_pc > 0 && fcn->low_pc != UT64_MAX) {
 		if (!ht_up_update(ctx->analysis->debug_info->function_by_addr, fcn->low_pc, fcn)) {
 			RZ_LOG_ERROR("DWARF function saving failed with addr: [0x%" PFMT64x "]\n",
 				fcn->low_pc);

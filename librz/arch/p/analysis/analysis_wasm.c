@@ -15,23 +15,14 @@
 #define WASM_STACK_SIZE 256
 
 // finds the address of the call function (essentially where to jump to).
-static ut64 get_cf_offset(RzAnalysis *analysis, const ut8 *data, int len) {
+static ut64 get_cf_offset(RzAnalysis *analysis, RzAnalysisOp *op, const ut8 *data, int len) {
 	ut32 fcn_id;
-
-	if (!read_u32_leb128(&data[1], &data[len - 1], &fcn_id)) {
+	if (!analysis->binb.bin || !analysis->binb.get_offset || len < 2 ||
+		!read_u32_leb128(data + 1, data + len, &fcn_id) || fcn_id > ST32_MAX) {
 		return UT64_MAX;
 	}
-	analysis->coreb.consPush(analysis->coreb.core);
-	// 0xfff.. are bad addresses for wasm
-	// cgvwzq: 0xfff... can be external imported JS funcs
-	char *s = analysis->coreb.cmdstrf(analysis->coreb.core, "is~FUNC[2:%u]", fcn_id);
-	analysis->coreb.consPop(analysis->coreb.core);
-	if (s) {
-		ut64 n = rz_num_get(NULL, s);
-		free(s);
-		return n;
-	}
-	return UT64_MAX;
+	op->val = fcn_id;
+	return analysis->binb.get_offset(analysis->binb.bin, 'm', (int)fcn_id);
 }
 
 static bool advance_till_scope_end(RzAnalysis *analysis, RzAnalysisOp *op, ut64 address, ut32 expected_type, ut32 depth, bool use_else) {
@@ -97,7 +88,9 @@ static int wasm_op(RzAnalysis *analysis, RzAnalysisOp *op, ut64 addr, const ut8 
 		return wop.needed && (mask & RZ_ANALYSIS_OP_MASK_INPUT_SIZE) ? -wop.needed : -1;
 	}
 
-	if (ctx->addr_old == addr && (wop.type != WASM_TYPE_OP_CORE || wop.op.core != WASM_OP_END)) {
+	// Calls are stateless. Re-decoding a call site must preserve its type and operand.
+	if (ctx->addr_old == addr && (wop.type != WASM_TYPE_OP_CORE ||
+		(wop.op.core != WASM_OP_END && wop.op.core != WASM_OP_CALL && wop.op.core != WASM_OP_CALLINDIRECT))) {
 		goto analysis_end;
 	}
 
@@ -322,10 +315,15 @@ static int wasm_op(RzAnalysis *analysis, RzAnalysisOp *op, ut64 addr, const ut8 
 		case WASM_OP_NOP:
 			op->type = RZ_ANALYSIS_OP_TYPE_NOP;
 			break;
-		case WASM_OP_CALL:
 		case WASM_OP_CALLINDIRECT:
+			// The operand is a type index, not a function index.
+			op->type = RZ_ANALYSIS_OP_TYPE_UCALL;
+			op->jump = UT64_MAX;
+			op->fail = addr + op->size;
+			break;
+		case WASM_OP_CALL:
 			op->type = RZ_ANALYSIS_OP_TYPE_CALL;
-			op->jump = get_cf_offset(analysis, data, len);
+			op->jump = get_cf_offset(analysis, op, data, len);
 			op->fail = addr + op->size;
 			if (op->jump != UT64_MAX) {
 				op->ptr = op->jump;

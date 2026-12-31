@@ -1595,6 +1595,18 @@ static int test_json_indent_long_colors_and_tab() {
 	mu_end;
 }
 
+static int test_json_validate_single(void) {
+	mu_assert_true(rz_json_validate_single(" \r\n{\"a\":[1,true]} \t"), "object");
+	mu_assert_true(rz_json_validate_single("null"), "scalar");
+	mu_assert_false(rz_json_validate_single(""), "empty");
+	mu_assert_false(rz_json_validate_single("   "), "no value");
+	mu_assert_false(rz_json_validate_single("{}{}"), "two objects");
+	mu_assert_false(rz_json_validate_single("1 false"), "two scalars");
+	mu_assert_false(rz_json_validate_single("/*comment*/{}"), "comment");
+	mu_assert_false(rz_json_validate_single("{"), "incomplete");
+	mu_end;
+}
+
 static int test_json_validate_stream(void) {
 	const char *valid_cases[] = {
 		"",
@@ -1702,6 +1714,7 @@ static int all_tests(void) {
 	mu_run_test(test_json_as_string_int);
 	mu_run_test(test_json_locale);
 	mu_run_test(test_json_indent_long_colors_and_tab);
+	mu_run_test(test_json_validate_single);
 	mu_run_test(test_json_validate_stream);
 	return tests_passed != tests_run;
 }

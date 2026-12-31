@@ -17,6 +17,16 @@ static bool check_buffer(RzBuffer *rbuf) {
 	return rbuf && rz_buf_read_at(rbuf, 0, buf, 4) == 4 && !memcmp(buf, RZ_BIN_WASM_MAGIC_BYTES, 4);
 }
 
+/** Resolve a direct WASM function index without depending on the printed symbol order. */
+static ut64 get_offset(RzBinFile *bf, int type, int index) {
+	RzBinWasmObj *bin = bf && bf->o ? bf->o->bin_obj : NULL;
+	if (!bin || type != 'm' || index < 0 || (ut32)index < bin->imported_functions) {
+		return UT64_MAX;
+	}
+	size_t local = (ut32)index - bin->imported_functions;
+	return local < bin->code_count ? rz_bin_object_addr_with_base(bf->o, bin->code_offsets[local]) : UT64_MAX;
+}
+
 static bool find_export(const ut32 *p, const RzBinWasmExportEntry *q, void *user) {
 	if (q->kind != RZ_BIN_WASM_EXTERNALKIND_Function) {
 		return true;
@@ -29,7 +39,7 @@ static bool load_buffer(RzBinFile *bf, RzBinObject *obj, RzBuffer *buf, Sdb *sdb
 
 	if (check_buffer(buf)) {
 		obj->bin_obj = rz_bin_wasm_init(bf, buf);
-		return true;
+		return obj->bin_obj != NULL;
 	}
 	return false;
 }
@@ -60,6 +70,9 @@ static RzPVector /*<RzBinAddr *>*/ *entries(RzBinFile *bf) {
 	}
 
 	addr = (ut64)rz_bin_wasm_get_entrypoint(bin);
+	if (!addr && bin && bin->g_start) {
+		return ret;
+	}
 	if (!addr) {
 		RzList *codes = rz_bin_wasm_get_codes(bin);
 		if (codes) {
@@ -248,7 +261,7 @@ static RzPVector /*<RzBinImport *>*/ *imports(RzBinFile *bf) {
 		}
 		ptr->name = rz_str_dup(import->field_str);
 		ptr->classname = rz_str_dup(import->module_str);
-		ptr->ordinal = i;
+		ptr->ordinal = i++;
 		ptr->bind = "NONE";
 		switch (import->kind) {
 		case RZ_BIN_WASM_EXTERNALKIND_Function:
@@ -805,6 +818,7 @@ RzBinPlugin rz_bin_plugin_wasm = {
 	.baddr = &baddr,
 	.binsym = &binsym,
 	.entries = &entries,
+	.get_offset = &get_offset,
 	.maps = &rz_bin_maps_of_file_sections,
 	.sections = &sections,
 	.symbols = &symbols,

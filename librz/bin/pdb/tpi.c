@@ -585,7 +585,7 @@ RZ_API RZ_BORROW RzPVector /*<RzPdbTpiType *>*/ *rz_bin_pdb_get_type_members(
 	err:
 		return NULL;
 	}
-	map_err(fieldlist && fieldlist->data);
+	map_err(fieldlist && fieldlist->kind == TpiKind_FILEDLIST && fieldlist->data);
 	return ((Tpi_LF_FieldList *)fieldlist->data)->substructs;
 }
 
@@ -644,6 +644,25 @@ RZ_API RZ_BORROW char *rz_bin_pdb_get_type_name(RZ_NONNULL RzPdbTpiType *type) {
 	default:
 		return NULL;
 	}
+}
+
+/** Return the result type index of LF_PROCEDURE or LF_MFUNCTION, or zero for other records. */
+RZ_API ut32 rz_bin_pdb_return_type_index(RZ_NONNULL const RzPdbTpiType *proc) {
+	rz_return_val_if_fail(proc, 0);
+	if (proc->kind == TpiKind_MFUNCTION && proc->data) {
+		return ((const Tpi_LF_MFcuntion *)proc->data)->return_type;
+	}
+	return proc->kind == TpiKind_PROCEDURE && proc->data
+		? ((const Tpi_LF_Procedure *)proc->data)->return_type
+		: 0;
+}
+
+/** Return the CodeView type index of an instance field, or zero for other records. */
+RZ_API ut32 rz_bin_pdb_member_type_index(RZ_NONNULL const RzPdbTpiType *member) {
+	rz_return_val_if_fail(member, 0);
+	return member->kind == TpiKind_MEMBER && member->data
+		? ((const Tpi_LF_Member *)member->data)->field_type
+		: 0;
 }
 
 /**
@@ -1142,10 +1161,10 @@ static Tpi_LF_Array *array_parse(RzBuffer *b, TpiLeafType leaf) {
 	while (true) {
 		ut64 dim = { 0 };
 		map_err(buf_read_unsigned(b, &dim));
-		rz_warn_if_fail(dim <= UT32_MAX);
+		map_err(dim <= UT32_MAX);
 
 		ut32 v = dim;
-		rz_vector_push(&array->dimensions, &v);
+		map_err(rz_vector_push(&array->dimensions, &v));
 		rz_warn_if_fail(!buf_empty(b));
 		if (rz_buf_peek(b) == 0x00) {
 			rz_buf_seek(b, 1, RZ_BUF_CUR);
@@ -1187,7 +1206,9 @@ static Tpi_LF_Arglist *arglist_parse(RzBuffer *b) {
 	if (arglist->count == 0) {
 		return arglist;
 	}
-	arglist->arg_type = (ut32 *)malloc(sizeof(ut32) * arglist->count);
+	ut64 at = rz_buf_tell(b);
+	map_err(at <= rz_buf_size(b) && arglist->count <= (rz_buf_size(b) - at) / sizeof(ut32));
+	arglist->arg_type = RZ_NEWS(ut32, arglist->count);
 	map_err(arglist->arg_type);
 	for (ut32 i = 0; i < arglist->count; i++) {
 		map_err(rz_buf_read_le32(b, &arglist->arg_type[i]));

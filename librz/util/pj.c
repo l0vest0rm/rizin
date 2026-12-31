@@ -4,12 +4,39 @@
 #include <rz_util.h>
 #include <rz_util/rz_print.h>
 
+#define PJ_BYTE_OVERFLOW (-2)
+
+/** Bound both the content and the geometric growth of the backing buffer. */
+static void pj_append_limited(PJ *j, const char *msg) {
+	size_t used = rz_strbuf_length(&j->sb);
+	size_t available = used < j->capacity ? j->capacity - used : 0;
+	size_t len = rz_str_nlen(msg, available);
+	if (len >= available) {
+		j->level = PJ_BYTE_OVERFLOW;
+		return;
+	}
+	size_t required = used + len;
+	if (required >= sizeof(j->sb.buf) && (!j->sb.ptr || required >= j->sb.ptrlen)) {
+		size_t grow = j->sb.ptr ? j->sb.ptrlen : sizeof(j->sb.buf);
+		size_t target = grow > j->capacity / 2 ? j->capacity - 1 : RZ_MAX(required, grow * 2 - 1);
+		if (!rz_strbuf_reserve(&j->sb, target)) {
+			j->level = -1;
+			return;
+		}
+	}
+	if (!rz_strbuf_append_n(&j->sb, msg, len)) {
+		j->level = -1;
+	}
+}
+
 RZ_API void pj_raw(PJ *j, const char *msg) {
 	rz_return_if_fail(j && msg);
 	if (j->level < 0) {
 		return;
 	}
-	if (*msg) {
+	if (*msg && j->capacity) {
+		pj_append_limited(j, msg);
+	} else if (*msg) {
 		rz_strbuf_append(&j->sb, msg);
 	}
 }
@@ -35,6 +62,30 @@ RZ_API PJ *pj_new(void) {
 		j->is_first = true;
 	}
 	return j;
+}
+
+/**
+ * \brief Create a JSON writer with a maximum number of serialized bytes, excluding NUL.
+ *
+ * Escapes and delimiters count. Overflow invalidates the whole result: pj_string()
+ * and pj_drain() return NULL. pj_reset() clears errors but retains the limit.
+ * \return A new writer, or NULL on allocation failure or unrepresentable capacity.
+ */
+RZ_API RZ_OWN PJ *pj_new_limited(size_t max_bytes) {
+	if (max_bytes > SIZE_MAX - 128) {
+		return NULL;
+	}
+	PJ *j = pj_new();
+	if (j) {
+		j->capacity = max_bytes + 1;
+	}
+	return j;
+}
+
+/** \brief Distinguish a byte limit from nesting errors and allocation failures. */
+RZ_API bool pj_overflowed(RZ_NONNULL const PJ *j) {
+	rz_return_val_if_fail(j, false);
+	return j->level == PJ_BYTE_OVERFLOW;
 }
 
 RZ_API void pj_free(PJ *pj) {
@@ -73,13 +124,19 @@ RZ_API const char *pj_string(PJ *j) {
 
 static PJ *pj_begin(PJ *j, char type) {
 	if (j) {
-		if (j->level < 0 || j->level >= RZ_PRINT_JSON_DEPTH_LIMIT) {
+		if (j->level < 0) {
+			return NULL;
+		}
+		if (j->level >= RZ_PRINT_JSON_DEPTH_LIMIT) {
 			j->level = -1;
 			RZ_LOG_ERROR("pj: JSON maximum depth of %d exceeded\n", RZ_PRINT_JSON_DEPTH_LIMIT);
 			return NULL;
 		}
 		char msg[2] = { type, 0 };
 		pj_raw(j, msg);
+		if (j->level < 0) {
+			return NULL;
+		}
 		j->braces[j->level] = (type == '{') ? '}' : ']';
 		j->level++;
 		j->is_first = true;
@@ -107,7 +164,6 @@ RZ_API PJ *pj_end(PJ *j) {
 	if (--j->level < 1) {
 		char msg[2] = { j->braces[j->level], 0 };
 		pj_raw(j, msg);
-		j->level = 0;
 		return j;
 	}
 	j->is_first = false;
@@ -210,10 +266,40 @@ RZ_API PJ *pj_b(PJ *j, bool v) {
 	return j;
 }
 
+/** Keep the escaping scratch buffer independent of the input size. Never split a UTF-8 sequence. */
+static void pj_escape_limited(PJ *j, const char *s) {
+	while (j->level >= 0 && *s) {
+		size_t len = rz_str_nlen(s, 4096);
+		if (len == 4096) {
+			size_t start = len;
+			while (len - start < 4 && ((ut8)s[start] & 0xc0) == 0x80) {
+				start--;
+			}
+			// Four or more continuation bytes cannot straddle a valid sequence.
+			if (len - start < 4) {
+				len = start;
+			}
+		}
+		char *escaped = rz_str_escape_utf8_for_json(s, (int)len);
+		if (!escaped) {
+			j->level = -1;
+			return;
+		}
+		pj_raw(j, escaped);
+		free(escaped);
+		s += len;
+	}
+}
+
 RZ_API PJ *pj_s(PJ *j, const char *k) {
 	rz_return_val_if_fail(j && k, j);
 	pj_comma(j);
 	pj_raw(j, "\"");
+	if (j->capacity) {
+		pj_escape_limited(j, k);
+		pj_raw(j, "\"");
+		return j;
+	}
 	char *ek = rz_str_escape_utf8_for_json(k, -1);
 	if (ek) {
 		pj_raw(j, ek);
@@ -228,6 +314,10 @@ RZ_API PJ *pj_s(PJ *j, const char *k) {
 RZ_API PJ *pj_S(PJ *j, const char *k) {
 	rz_return_val_if_fail(j && k, j);
 	pj_comma(j);
+	if (j->capacity) {
+		pj_escape_limited(j, k);
+		return j;
+	}
 	char *ek = rz_str_escape_utf8_for_json(k, -1);
 	if (ek) {
 		pj_raw(j, ek);
@@ -242,7 +332,7 @@ RZ_API PJ *pj_r(PJ *j, const ut8 *v, size_t v_len) {
 	rz_return_val_if_fail(j && v, j);
 	size_t i;
 	pj_a(j);
-	for (i = 0; i < v_len; i++) {
+	for (i = 0; i < v_len && j->level >= 0; i++) {
 		pj_i(j, v[i]);
 	}
 	pj_end(j);

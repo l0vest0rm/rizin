@@ -69,11 +69,7 @@ typedef struct {
 } RzPdbGDataStream;
 
 // OMAP
-typedef struct
-{
-	RzList /*<OmapEntry *>*/ *entries;
-	ut64 *froms;
-} RzPdbOmapStream;
+typedef struct rz_pdb_omap_stream_t RzPdbOmapStream;
 
 // PE Stream
 typedef struct {
@@ -274,6 +270,8 @@ typedef struct {
 	ut32 symbols_size;
 	ut16 stream_index;
 	RzPVector /*<PDBSymbol *>*/ *symbols;
+	ut32 line_size; ///< Legacy line bytes before C13.
+	ut32 c13_line_size; ///< Bytes of C13 subsections after symbols and legacy lines.
 } PDBModuleInfo;
 
 typedef struct rz_pdb_t {
@@ -290,6 +288,8 @@ typedef struct rz_pdb_t {
 	RzPVector /*<PDBModuleInfo *>*/ *module_infos;
 	size_t RtlpHpHeapGlobalsOffset; ///< Related to windows heap
 	size_t RtlpLFHKeyOffset; ///< Related to windows heap
+	RzPdbPeStream *s_pe_original;
+	RzPdbOmapStream *s_omap_to_src;
 } RzPdb;
 
 typedef struct {
@@ -380,9 +380,14 @@ RZ_API RZ_BORROW const char *rz_bin_pdb_calling_convention_as_string(RZ_NONNULL 
 RZ_API bool rz_bin_pdb_type_is_fwdref(RZ_NONNULL RzPdbTpiType *t);
 RZ_API RZ_BORROW RzPVector /*<RzPdbTpiType *>*/ *rz_bin_pdb_get_type_members(RZ_NONNULL RzPdbTpiStream *stream, RzPdbTpiType *t);
 RZ_API RZ_BORROW char *rz_bin_pdb_get_type_name(RZ_NONNULL RzPdbTpiType *type);
+RZ_API ut32 rz_bin_pdb_return_type_index(RZ_NONNULL const RzPdbTpiType *proc);
+RZ_API ut32 rz_bin_pdb_member_type_index(RZ_NONNULL const RzPdbTpiType *member);
 RZ_API ut64 rz_bin_pdb_get_type_val(RZ_NONNULL RzPdbTpiType *type);
 
 // OMAP
+RZ_API ut64 rz_bin_pdb_source_rva(
+	RZ_BORROW RZ_NONNULL const RzPdb *pdb,
+	RZ_BORROW RZ_NONNULL const PDBSectionOffset *section_offset);
 RZ_API ut64 rz_bin_pdb_to_rva(
 	RZ_BORROW RZ_NONNULL const RzPdb *pdb,
 	RZ_BORROW RZ_NONNULL const PDBSectionOffset *section_offset);

@@ -215,6 +215,9 @@ typedef struct rz_bin_wasm_obj_t {
 	size_t size;
 
 	ut32 entrypoint;
+	ut32 imported_functions;
+	ut32 *code_offsets; // Local bodies in function-index order, excluding imports.
+	size_t code_count;
 
 	// cache purposes
 	RzList /*<RzBinWasmSection *>*/ *g_sections;

@@ -988,6 +988,8 @@ typedef struct {
 	ut64 offset;
 	bool big_endian;
 	HtUP *relocations;
+	ut64 section_offset; ///< Start of this reader within its DWARF section.
+	bool relocate_addresses; ///< ELF object code addresses require symbol-based relocations.
 } RzBinEndianReader;
 
 typedef struct {
@@ -1190,7 +1192,10 @@ typedef struct {
 			ut64 set_column; //< DW_LNS_set_column
 			ut64 fixed_advance_pc; //< DW_LNS_fixed_advance_pc
 			ut64 set_isa; //< DW_LNS_set_isa
-			ut64 set_address; //< DW_LNE_set_address
+			struct {
+				ut64 set_address; //< DW_LNE_set_address
+				ut64 section_end; ///< Exclusive limit when relocated.
+			};
 			RzBinDwarfFileEntry define_file; //< DW_LNE_define_file
 			ut64 set_discriminator; //< DW_LNE_set_discriminator
 		};

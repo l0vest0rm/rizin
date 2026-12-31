@@ -31,6 +31,8 @@ RZ_IPI bool PDBModuleInfo_parse(const RzPdb *pdb, const PDB_DBIModule *m, PDBMod
 	}
 	modi->stream_index = m->stream;
 	modi->symbols_size = m->symbols_size;
+	modi->line_size = m->line_size;
+	modi->c13_line_size = m->c13_line_size;
 	if (modi->symbols_size == 0) {
 		return true;
 	}
